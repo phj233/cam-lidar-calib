@@ -1,0 +1,28 @@
+# <type>(<scope>): <中文提交信息>
+#
+# 示例:
+#   feat(capture): 支持静稳自动触发与方向锐度防拖影
+#   fix(camera): 修复 compare 三行标题排版重叠问题
+#   docs(sdk): 补充大华 NetSDK 改名与编译说明
+#   chore(repo): 对齐项目 Git 提交规范并新增提交模板
+#
+# type (小写英文):
+#   feat     - 新增功能
+#   fix      - 修复缺陷
+#   docs     - 文档变更
+#   style    - 代码格式调整（不影响逻辑）
+#   refactor - 代码重构（非新功能、非修 Bug）
+#   perf     - 性能优化
+#   test     - 新增或修改测试
+#   build    - 构建系统或外部依赖变更（CMake / requirements.txt 等）
+#   chore    - 杂项维护（仓库配置、脚本、Git 规范等）
+#   revert   - 回滚历史提交
+#
+# scope (小写英文，注明所属模块):
+#   cli | common | camera | capture | extrinsic | tests
+#   livox | cam-probe | docs | data | repo
+#
+# 规范要点:
+#   1. 首行格式严格为 "<type>(<scope>): <中文提交信息>"（英文冒号 + 单空格）
+#   2. 中文提交信息以动词开头，简洁明了（建议 <= 50 字），末尾不加句号
+#   3. 如需补充原因或细节，空一行后编写正文；破坏性变更请在页脚注明 "BREAKING CHANGE: <说明>"

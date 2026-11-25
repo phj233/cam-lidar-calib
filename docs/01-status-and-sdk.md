@@ -55,12 +55,13 @@
 ## 3. SDK 获取与验证
 
 ### 3.1 Livox SDK2（✅ 已编译通过）
-- 官方仓库：<https://github.com/Livox-SDK/Livox-SDK2>（`sdk/Livox-SDK2/`，commit `c0796f0`，v1.2.5）。
-- VS2022 x64 Release 已编出 `livox_lidar_sdk_static.lib`（12.6 MB）、`livox_lidar_sdk_shared.dll` 与 8 个示例；配套 HAP 官方手册 PDF 在 `sdk/livox/`。
+- 官方仓库：<https://github.com/Livox-SDK/Livox-SDK2>（放置于 `sdk/Livox-SDK2/`，实测 tag `v1.2.5` / commit `c0796f0`）。
+- VS2022 x64 Release 已编出 `livox_lidar_sdk_static.lib`（12.6 MB）、`livox_lidar_sdk_shared.dll` 与 8 个示例；配套 HAP 官方手册 PDF 可从 <https://www.livoxtech.com/hap/downloads> 下载并放于 `sdk/livox/`。
 - **编译注意**：SDK 写着 `cmake_minimum_required(VERSION 3.0)`，CMake ≥4.0 会报错，必须用 VS 自带 CMake 3.31.6。
 
 ### 3.2 大华 NetSDK（✅ 探针已验证）
-- 版本 `V3.061.0000001.0`，本地路径 `sdk/dahua_netsdk_v3.061/`（原中文目录名已改 ASCII）。
+- 官方下载：<https://support.dahuatech.com/tools/sdkExploit>（或大华开放平台 <https://open.dahuatech.com>），选择 Windows 64 位设备网络 SDK（C++），实测版本 `V3.061.0000001.0`。
+- **本地路径（须重命名）**：解压后的原中文/长版本号目录必须重命名为纯 ASCII 路径 `sdk/dahua_netsdk_v3.061/`（其下包含 `Include/Common/dhnetsdk.h`、`Lib/Win64/dhnetsdk.lib`、`Bin/`）。
 - `tools/cam_probe` 已实测：`dhnetsdk.dll` 文件版本 `3.6.1.26538`、`192.168.1.107:37777` 可连、`CLIENT_Init` 成功（默认不登录防锁定）。
 - **选型**：静态标定走 ISAPI `snapshot.cgi` 足够（零第三方依赖），NetSDK 仅在未来需要帧级时间戳或硬触发时引入。
 

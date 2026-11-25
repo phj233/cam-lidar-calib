@@ -25,7 +25,7 @@
 |---|---|
 | Livox SDK2 | ✅ 官方仓库 v1.2.5，VS2022 x64 编译通过 |
 | 大华 NetSDK | ✅ `sdk/dahua_netsdk_v3.061/`，探针验证 DLL/端口/Init 全通 |
-| 标定算法 + 工具链 | ✅ 4 套无硬件测试全绿（单测 22/22，端到端 0.19° / 1.7 cm） |
+| 标定算法 + 工具链 | ✅ 4 套无硬件测试全绿（单测 24/24，端到端 0.19° / 1.7 cm） |
 | 相机链路 | ✅ **已通**：DH-P20A1 / FW 2.800（实测 3.6 mm 广角），快照 1920×1080，RTSP 可解 |
 | 标定板 | ✅ 现场板 **6 列 × 8 行，格距 100 mm**（板面 600 × 800 mm，内角点 5×7），已写入 `.env`；横竖两种朝向自动识别 |
 | 雷达链路 | ✅ **已稳定打通**：SN `5CWD23324B04DQ1`，`dev_type=10`，实测 905k 点 / 2.03 s（约 447k 点/s），无掉电 |
@@ -35,18 +35,24 @@
 
 ### 1. 环境与 `.env` 配置
 
-依赖：`numpy` / `scipy` / `opencv-python-headless` / `PyYAML`，见 [requirements.txt](requirements.txt)。仓库里的 `.venv`（Python 3.14.10）已装好并实测通过。
+依赖：`numpy` / `scipy` / `opencv-python-headless` / `PyYAML`，见 [requirements.txt](requirements.txt)（支持 Python 3.11+）。
 
-首次使用需在仓库根目录准备 `.env`（已被 `.gitignore` 排除，密码不入库）：
+Windows x64 仓库已附带静态链接的 `tools/livox_capture/build/Release/livox_capture.exe`，**仅运行采集/标定/去畸变/叠图时无需安装 Visual Studio 或下载任何 SDK**，装好 Python 依赖即可开箱使用：
 
 ```powershell
+# 1) 创建虚拟环境并安装依赖（使用 uv 或标准 python -m venv 均可）
+uv venv .venv --python 3.12
+uv pip install -r requirements.txt
+# 若未安装 uv，可改用：
+# python -m venv .venv ; .venv\Scripts\pip.exe install -r requirements.txt
+
 $py = '.venv\Scripts\python.exe'
 
-# 1) 复制模板并按现场填写（用编辑器打开，勿用 PowerShell Set-Content）
+# 2) 复制模板并按现场填写（用编辑器打开，勿用 PowerShell Set-Content）
 Copy-Item .env.example .env
 # 必填项：CAM_PASS（相机密码）；其余默认已配好（HOST_IP 留空会自动探测本机网口 IP）
 
-# 2) 验证生效配置（密码自动脱敏）
+# 3) 验证生效配置（密码自动脱敏）
 & $py -m calib config
 ```
 
@@ -58,7 +64,7 @@ Copy-Item .env.example .env
 $py = '.venv\Scripts\python.exe'
 
 # 1) 无硬件自测
-& $py -m calib test-unit          # 单元测试（22 用例）
+& $py -m calib test-unit          # 单元测试（24 用例）
 & $py -m calib test-solver        # 外参求解器 5 个用例
 & $py -m calib test-intrinsics    # 内参流水线
 & $py -m calib test-pipeline      # 端到端（会话目录 -> 解算）
@@ -107,23 +113,55 @@ calib/      标定工具包（Python，仅 numpy/scipy/opencv/PyYAML）
 tools/
   livox_capture/   点云采集（C++ / Livox SDK2）
   cam_probe/       大华 NetSDK 探针（C++，默认不登录）
-sdk/        Livox SDK2（源码+编译产物）、HAP 手册、大华 NetSDK
-data/       标定板、抓图、点云、结果（已 gitignore）
+sdk/        第三方 SDK 本地目录（已 gitignore，仅重编 C++ 工具时需要，见下方下载与命名说明）
+data/       标定板、抓图、点云、标定结果（默认产物在 data/result/）
 docs/       中文文档
 ```
 
-## 编译
+## SDK 获取与 C++ 编译（仅需重编采集工具时执行）
+
+> 日常采集与标定直接复用 `tools/livox_capture/build/Release/livox_capture.exe` 即可，**无需下载 SDK 或编译**。只有在需要修改 C++ 源码或换平台重编时，才按以下步骤准备 `sdk/` 目录。
+
+### 1. 下载与目录命名（⚠️ 注意大华 SDK 必须改名）
+
+| SDK / 资料 | 用途 | 官方下载链接 | 必须放置的本地路径 |
+| --- | --- | --- | --- |
+| **Livox SDK2**（v1.2.5） | 编译 `tools/livox_capture`（必需） | <https://github.com/Livox-SDK/Livox-SDK2> | `sdk/Livox-SDK2/` |
+| **Livox HAP 手册 & Viewer2** | 雷达排查与规格参考（可选） | <https://www.livoxtech.com/hap/downloads> | `sdk/livox/`（可选） |
+| **大华 NetSDK（Win64 C++）** | 仅编译 `tools/cam_probe` 探针（主流程不用） | <https://support.dahuatech.com/tools/sdkExploit>（或 <https://open.dahuatech.com>） | **`sdk/dahua_netsdk_v3.061/`** |
+
+放置要点：
+
+1. **Livox SDK2**：直接克隆指定版本到 `sdk/Livox-SDK2`：
+   ```powershell
+   git clone --branch v1.2.5 https://github.com/Livox-SDK/Livox-SDK2.git sdk/Livox-SDK2
+   ```
+2. **大华 NetSDK（重点：原目录已改名）**：官方下载包（实测版本 `V3.061.0000001.0`，Win64）解压后原文件夹名带中文或长版本号，CMake/MSVC 含中文路径会报错，**必须重命名为纯 ASCII 路径 `sdk/dahua_netsdk_v3.061/`**，并确保目录结构满足：
+   ```text
+   sdk/dahua_netsdk_v3.061/
+   ├── Include/Common/dhnetsdk.h
+   ├── Lib/Win64/dhnetsdk.lib
+   └── Bin/
+   ```
+
+### 2. 编译命令（Windows / VS 2022 x64）
 
 ```powershell
-# Livox SDK2 不兼容 CMake >= 4.0，请使用 CMake 3.x（例如 VS 2022 自带的 CMake）
-$cm = 'cmake'   # 若系统 PATH 为 CMake 4.x，改为 VS Build Tools 自带的 cmake.exe 完整路径
-$cm --build sdk\Livox-SDK2\build --config Release
+# Livox SDK2 写了 cmake_minimum_required(VERSION 3.0)，不兼容 CMake >= 4.0，
+# 必须使用 CMake 3.x（例如 Visual Studio 2022 / Build Tools 自带的 CMake 3.31）
+$cm = 'cmake'   # 若系统 PATH 是 CMake 4.x，请改为 VS2022 自带 cmake.exe 的完整路径
 
-# 两个 C++ 工具
-$cm -S tools\livox_capture -B tools\livox_capture\build -G "Visual Studio 17 2022" -A x64
-$cm --build tools\livox_capture\build --config Release
-$cm -S tools\cam_probe -B tools\cam_probe\build -G "Visual Studio 17 2022" -A x64
-$cm --build tools\cam_probe\build --config Release
+# 1) 先编译 Livox SDK2（产出 livox_lidar_sdk_static.lib 与 livox_lidar_sdk_shared.dll）
+& $cm -S sdk\Livox-SDK2 -B sdk\Livox-SDK2\build -G "Visual Studio 17 2022" -A x64
+& $cm --build sdk\Livox-SDK2\build --config Release
+
+# 2) 编译点云采集工具 livox_capture（主流程必需）
+& $cm -S tools\livox_capture -B tools\livox_capture\build -G "Visual Studio 17 2022" -A x64
+& $cm --build tools\livox_capture\build --config Release
+
+# 3) 可选：编译大华 NetSDK 探针 cam_probe（主流程不依赖）
+& $cm -S tools\cam_probe -B tools\cam_probe\build -G "Visual Studio 17 2022" -A x64
+& $cm --build tools\cam_probe\build --config Release
 ```
 
 > ⚠️ 本机终端是 **PowerShell 5.1**，`Get-Content`/`Set-Content` 默认 GBK + UTF-8 BOM，

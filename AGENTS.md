@@ -31,6 +31,12 @@
    - `docs/00`–`04` 遵循**单一事实来源**，避免跨文档重复粘贴。
    - 中文 Markdown 中不要用成对英文波浪号 `~` 表示范围（GFM 会误解析为删除线），统一使用 `–` 表示区间、`约 ` 表示近似。
    - 不要在通用文档里写入个人本机 IP、个人盘符路径或特定电脑的残留路由。
+7. **Git 提交规范（Conventional Commits）**：
+   - 统一采用标准格式：`<type>(<scope>): <中文提交信息>`（冒号后保留一个英文空格，首行建议 ≤50 字、末尾不加句号）。
+   - `type`（小写英文）：`feat`（新功能）、`fix`（修缺陷）、`docs`（文档）、`style`（格式）、`refactor`（重构）、`perf`（性能）、`test`（测试）、`build`（构建/依赖）、`chore`（杂项/配置）、`revert`（回滚）。
+   - `scope`（小写英文，注明改动模块）：常用 `cli`、`common`、`camera`、`capture`、`extrinsic`、`tests`、`livox`、`cam-probe`、`docs`、`data`、`repo`。
+   - `subject`（中文）：简洁说明改动内容，如 `feat(capture): 支持静稳自动触发与方向锐度防拖影`、`docs(sdk): 补充大华 NetSDK 改名与编译说明`。
+   - 仓库根目录提供 `.gitmessage` 提交模板，本地可通过 `git config --local commit.template .gitmessage` 启用。
 
 ---
 
