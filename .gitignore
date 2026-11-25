@@ -1,0 +1,28 @@
+# 本地密钥配置（含相机密码），严禁提交
+.env
+
+# 标定原始数据与大体积图像/点云（按需另行归档）
+data/
+
+# 第三方大体积 SDK（Livox SDK2 为独立上游仓库，大华 NetSDK 为二进制包）
+sdk/
+
+# C++ 构建产物
+build/
+*.pdb
+*.ilk
+*.exp
+*.obj
+*.exe
+*.dll
+*.lib
+
+# Python 与 IDE
+__pycache__/
+*.pyc
+.venv/
+.idea/
+
+# 临时文件
+.tmp_*
+*.lvx2
