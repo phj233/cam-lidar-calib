@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from ..camera.intrinsics import board_object_points as _board_object_points
 from .solve import BoardObs
 
 IMG_W, IMG_H = 1920, 1080
@@ -32,23 +33,44 @@ def make_K(fx: float = 2069.0) -> np.ndarray:
 
 def board_object_points() -> np.ndarray:
     """内角点在板系下的坐标（板心为原点，z=0）。"""
-    xs = (np.arange(BOARD_COLS - 1) - (BOARD_COLS - 2) / 2) * SQUARE_M
-    ys = (np.arange(BOARD_ROWS - 1) - (BOARD_ROWS - 2) / 2) * SQUARE_M
-    gx, gy = np.meshgrid(xs, ys)
-    return np.stack([gx.ravel(), gy.ravel(), np.zeros(gx.size)], axis=-1)
+    return _board_object_points(BOARD_COLS, BOARD_ROWS, SQUARE_M).astype(np.float64)
+
+
+def make_checkerboard_image(cols: int = BOARD_COLS, rows: int = BOARD_ROWS,
+                            cell_px: int = 100) -> np.ndarray:
+    """生成黑白棋盘格灰度图（供内参/流水线合成自测复用）。"""
+    img = np.full((rows * cell_px, cols * cell_px), 255, np.uint8)
+    for r in range(rows):
+        for c in range(cols):
+            if (r + c) % 2 == 0:
+                img[r * cell_px:(r + 1) * cell_px, c * cell_px:(c + 1) * cell_px] = 0
+    return img
+
+
+def look_direction(az_deg: float, el_deg: float) -> np.ndarray:
+    """相机系（x右, y下, z前）下由方位角/俯仰角（度）给出的单位视线方向。"""
+    az_r, el_r = np.radians(az_deg), np.radians(el_deg)
+    return np.array([np.sin(az_r) * np.cos(el_r),
+                     -np.sin(el_r),
+                     np.cos(az_r) * np.cos(el_r)], dtype=float)
 
 
 def _unit(v: np.ndarray) -> np.ndarray:
     return v / np.linalg.norm(v)
 
 
-def _board_rotation(look_dir: np.ndarray, yaw_deg: float, pitch_deg: float) -> np.ndarray:
-    """板法向朝相机（即指向 -look_dir 方向），再叠加板自身 yaw/pitch。"""
+def board_basis(look_dir: np.ndarray) -> np.ndarray:
+    """板法向朝相机（-look_dir）的初始正交基 [x_b, y_b, z_b]。"""
     z_b = _unit(-look_dir)
     up = np.array([0.0, -1.0, 0.0])
     x_b = _unit(np.cross(up, z_b))
     y_b = np.cross(z_b, x_b)
-    R0 = np.column_stack([x_b, y_b, z_b])
+    return np.column_stack([x_b, y_b, z_b])
+
+
+def _board_rotation(look_dir: np.ndarray, yaw_deg: float, pitch_deg: float) -> np.ndarray:
+    """板法向朝相机（即指向 -look_dir 方向），再叠加板自身 yaw/pitch。"""
+    R0 = board_basis(look_dir)
     ty = Rotation.from_euler("y", yaw_deg, degrees=True).as_matrix()
     tx = Rotation.from_euler("x", pitch_deg, degrees=True).as_matrix()
     return R0 @ ty @ tx
@@ -90,16 +112,14 @@ def make_dataset(T_gt: np.ndarray, n_poses: int = 12, seed: int = 0,
             # 只绕板自身 y 轴摆动 -> 法向在相机系里张成一个平面（秩 2）
             az = el = 0.0
         else:
-            az = rng.uniform(*az_rng)
-            el = rng.uniform(*el_rng)
-        dist = rng.uniform(*dist_rng)
-        yaw = 0.0 if parallel_normals else rng.uniform(-25, 25)
-        pitch = 0.0 if (parallel_normals or one_axis) else rng.uniform(-20, 20)
+            az = float(rng.uniform(*az_rng))
+            el = float(rng.uniform(*el_rng))
+        dist = float(rng.uniform(*dist_rng))
+        yaw = 0.0 if parallel_normals else float(rng.uniform(-25, 25))
+        pitch = 0.0 if (parallel_normals or one_axis) else float(rng.uniform(-20, 20))
 
         # 相机系下的板心方向（x 右, y 下, z 前）
-        d = np.array([np.sin(np.radians(az)) * np.cos(np.radians(el)),
-                      -np.sin(np.radians(el)),
-                      np.cos(np.radians(az)) * np.cos(np.radians(el))])
+        d = look_direction(az, el)
         R_bc = _board_rotation(d, yaw, pitch)
         t_bc = d * dist
 

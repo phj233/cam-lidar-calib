@@ -16,21 +16,31 @@ _NP_TYPE = {
 }
 
 
+def read_pcd_header(f, max_lines: int | None = None) -> dict[str, list[str]]:
+    """从已打开的二进制 PCD 文件流读取头部字段，停在 DATA 行之后。"""
+    header: dict[str, list[str]] = {}
+    n_lines = 0
+    while max_lines is None or n_lines < max_lines:
+        raw = f.readline()
+        if not raw:
+            break
+        n_lines += 1
+        line = raw.decode("ascii", "replace").strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, rest = line.partition(" ")
+        header[key.upper()] = rest.split()
+        if key.upper() == "DATA":
+            break
+    return header
+
+
 def read_pcd(path: str) -> dict[str, np.ndarray]:
     """返回 {field: ndarray}。二进制按 PCD 规范紧密排布（无对齐填充）。"""
     with open(path, "rb") as f:
-        header: dict[str, list[str]] = {}
-        while True:
-            raw = f.readline()
-            if not raw:
-                raise ValueError(f"{path}: 头部未找到 DATA 行")
-            line = raw.decode("ascii", "replace").strip()
-            if not line or line.startswith("#"):
-                continue
-            key, _, rest = line.partition(" ")
-            header[key.upper()] = rest.split()
-            if key.upper() == "DATA":
-                break
+        header = read_pcd_header(f)
+        if "DATA" not in header:
+            raise ValueError(f"{path}: 头部未找到 DATA 行")
         data_kind = header["DATA"][0].lower()
         fields = header["FIELDS"]
         sizes = [int(s) for s in header["SIZE"]]
@@ -56,7 +66,7 @@ def read_pcd(path: str) -> dict[str, np.ndarray]:
         if n_points is None:
             n_points = -1
         table = np.fromfile(f, dtype=dtype, count=n_points)
-        return {name: table[name] for name in table.dtype.names}
+        return {name: table[name] for name in (table.dtype.names or ())}
 
 
 def write_pcd(path: str, fields: dict[str, np.ndarray], sizes: dict[str, int],

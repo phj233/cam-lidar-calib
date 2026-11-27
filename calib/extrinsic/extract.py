@@ -59,7 +59,10 @@ def session_image(session: str) -> str:
 
 
 def load_session(session: str) -> tuple[np.ndarray, dict]:
-    img = cv2.imread(session_image(session), cv2.IMREAD_GRAYSCALE)
+    im_path = session_image(session)
+    img = cv2.imread(im_path, cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        raise SystemExit(f"读不出图像: {im_path}")
     cloud = pcd.read_pcd(os.path.join(session, "cloud.pcd"))
     return img, cloud
 
@@ -97,7 +100,7 @@ def _board_pose(img: np.ndarray, K: np.ndarray, D: np.ndarray,
     外参阶段 K、D 已知，所以这个判据是决定性的（内参阶段没有 K，只能靠单应残差兜底）。
     返回 (rms_px, 规范化角点, cols_eff, rows_eff, R_bc, t_bc) 或 None。
     """
-    best = None
+    best: tuple[float, np.ndarray, int, int, np.ndarray, np.ndarray] | None = None
     orientations = [(cols, rows)] if cols == rows else [(cols, rows), (rows, cols)]
     for c, r in orientations:
         ok, corner = detect_corners(img, (c - 1, r - 1))
@@ -271,6 +274,8 @@ def run_extract(
         print(f"\n[第 {rnd+1} 轮] 位姿 {len(obs)}，RMS {res['rms_m']*100:.2f} cm，"
               f"旋转±{res['rot_std_deg']:.3f}° 平移±{res['trans_std_cm']:.2f} cm")
 
+    if res is None:
+        raise SystemExit("外参迭代轮数 iters 必须 >= 1")
     print()
     print(res["report"])
     os.makedirs(os.path.dirname(out_npz) or ".", exist_ok=True)

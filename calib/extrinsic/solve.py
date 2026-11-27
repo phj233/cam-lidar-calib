@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy.optimize import least_squares
+from scipy.optimize import OptimizeResult, least_squares
 from scipy.spatial.transform import Rotation
 
 from ..common.geometry import (camera_plane_from_board, kabsch_rotation, make_T,
@@ -87,16 +87,14 @@ def initial_guess(obs: list[BoardObs]) -> tuple[np.ndarray, dict]:
     if rank < 3:
         warn = (f"法向秩仅 {rank}/3：位姿姿态变化不足，旋转/平移的某个方向约束偏弱。"
                 "结果会用，但必须看下方的精度估计（标准差可能很大）。")
+    d_cam = np.array([o.d_cam for o in obs])
+    d_lid = np.array([o.d_lid for o in obs])
     R0 = kabsch_rotation(m_lid, n_cam)
-    t0 = solve_translation_from_planes(n_cam, np.array([o.d_cam for o in obs]),
-                                       m_lid, np.array([o.d_lid for o in obs]), R0)
+    t0 = solve_translation_from_planes(n_cam, d_cam, d_lid)
     T0 = make_T(R0, t0)
 
     # 法向符号若整体取反，Kabsch 会给出错误旋转；用中位残差挑一个
-    alt = make_T(kabsch_rotation(-m_lid, n_cam),
-                 solve_translation_from_planes(n_cam, np.array([o.d_cam for o in obs]),
-                                               -m_lid, np.array([o.d_lid for o in obs]),
-                                               kabsch_rotation(-m_lid, n_cam)))
+    alt = make_T(kabsch_rotation(-m_lid, n_cam), t0)
     med0 = float(np.median(np.abs(_residuals_flat(obs, T0))))
     med1 = float(np.median(np.abs(_residuals_flat(obs, alt))))
     if med1 < med0:
@@ -108,7 +106,7 @@ def initial_guess(obs: list[BoardObs]) -> tuple[np.ndarray, dict]:
 
 
 def refine(obs: list[BoardObs], T0: np.ndarray, f_scale: float = 0.02,
-           max_nfev: int = 400) -> least_squares:
+           max_nfev: int = 400) -> OptimizeResult:
     x0 = np.concatenate([_pose_rotvec(T0[:3, :3]), T0[:3, 3]])
     sol = least_squares(
         lambda x: _residuals_flat(obs, _T_from_params(x)),
@@ -118,7 +116,7 @@ def refine(obs: list[BoardObs], T0: np.ndarray, f_scale: float = 0.02,
     return sol
 
 
-def uncertainty(sol: least_squares, dof: int) -> dict:
+def uncertainty(sol: OptimizeResult) -> dict:
     """近似参数标准差（鲁棒损失下为粗估）。"""
     J = sol.jac
     m, n = J.shape
@@ -184,7 +182,7 @@ def solve(obs: list[BoardObs], f_scale: float = 0.02) -> dict:
         "n_points": int(len(r)),
         "success": bool(sol.success),
         "nfev": int(sol.nfev),
-        **uncertainty(sol, 6),
+        **uncertainty(sol),
         "init_vs_final": T_delta_stats(T0, T),
         "weak": weakest_direction(obs),
     }

@@ -31,6 +31,7 @@ import cv2
 
 from ..common import pcd
 from ..common.config import ROOT
+
 IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 CLOUD_EXT = {".pcd"}
 
@@ -48,18 +49,7 @@ def check_pcd(path: str) -> tuple[bool, str]:
     """只读头部判断可读性，不加载数据。"""
     try:
         with open(path, "rb") as f:
-            head = {}
-            for _ in range(20):
-                raw = f.readline()
-                if not raw:
-                    break
-                line = raw.decode("ascii", "replace").strip()
-                if not line or line.startswith("#"):
-                    continue
-                k, _, v = line.partition(" ")
-                head[k.upper()] = v.split()
-                if k.upper() == "DATA":
-                    break
+            head = pcd.read_pcd_header(f, max_lines=20)
     except OSError as e:
         return False, f"读不了: {e}"
 
@@ -86,9 +76,10 @@ def key_of(path: str) -> str:
     return nums[-1].zfill(6) if nums else stem.lower()
 
 
-def pair_by_name(images: list[str], clouds: list[str]):
+def pair_by_name(images: list[str], clouds: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
     ci = {key_of(p): p for p in clouds}
-    pairs, used = [], set()
+    pairs: list[tuple[str, str]] = []
+    used: set[str] = set()
     for im in images:
         k = key_of(im)
         if k in ci:
@@ -98,7 +89,7 @@ def pair_by_name(images: list[str], clouds: list[str]):
     return pairs, orphan_c
 
 
-def pair_by_order(images: list[str], clouds: list[str]):
+def pair_by_order(images: list[str], clouds: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
     n = min(len(images), len(clouds))
     pairs = list(zip(images[:n], clouds[:n]))
     return pairs, clouds[n:]

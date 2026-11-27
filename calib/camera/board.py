@@ -98,10 +98,11 @@ def main() -> None:
         / f"checker_{args.cols}x{args.rows}_{args.square_mm:g}mm_{args.paper.upper()}_{args.dpi}dpi.png")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     cv2.imwrite(out, img)
-    h, w = img.shape[:2]
+    h, w = int(img.shape[0]), int(img.shape[1])
+    w_mm = float(w) / float(args.dpi) * MM_PER_INCH
+    h_mm = float(h) / float(args.dpi) * MM_PER_INCH
     print(f"已生成: {out}")
-    print(f"  像素: {w}x{h} @ {args.dpi} dpi  ->  {w/args.dpi*MM_PER_INCH:.1f} x "
-          f"{h/args.dpi*MM_PER_INCH:.1f} mm")
+    print(f"  像素: {w}x{h} @ {args.dpi} dpi  ->  {w_mm:.1f} x {h_mm:.1f} mm")
     print(f"  板面: {args.cols*args.square_mm:.0f} x {args.rows*args.square_mm:.0f} mm，"
           f"格距 {args.square_mm:g} mm")
     print(f"  内角点: {args.cols-1} x {args.rows-1}")

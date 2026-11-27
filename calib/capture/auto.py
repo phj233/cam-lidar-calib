@@ -22,27 +22,26 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timedelta, timezone
 import json
 import math
-import os
-from pathlib import Path
 import shutil
 import sys
 import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable
 
 import cv2
 import numpy as np
 
+from . import collect
+from .preview import PreviewServer, parse_band
 from ..camera import client as cam
 from ..camera import intrinsics
 from ..common import config, pcd
 from ..common.artifacts import Extrinsic, save as save_extrinsic
 from ..extrinsic import export as ex_export
 from ..extrinsic import extract, overlay
-from . import collect
-from .preview import PreviewServer, parse_band
 
 CST = timezone(timedelta(hours=8))
 ZONES = ("左上", "右上", "中心", "左下", "右下")
@@ -119,8 +118,8 @@ def corners_shift_px(corners_a: np.ndarray, corners_b: np.ndarray) -> float:
         return float("inf")
     diff = a[:, None, :] - b[None, :, :]
     dmat = np.hypot(diff[:, :, 0], diff[:, :, 1])
-    d_ab = float(dmat.min(axis=1).max())
-    d_ba = float(dmat.min(axis=0).max())
+    d_ab = float(np.max(np.min(dmat, axis=1)))
+    d_ba = float(np.max(np.min(dmat, axis=0)))
     return max(d_ab, d_ba)
 
 
@@ -157,7 +156,7 @@ def _count_existing_poses(sessions_dir: Path) -> tuple[list[Path], dict[str, int
                 if bc and sz:
                     z = zone_of((float(bc[0]), float(bc[1])), (int(sz[0]), int(sz[1])))
                     zones[z] = zones.get(z, 0) + 1
-            except Exception:
+            except (OSError, ValueError, TypeError, KeyError, IndexError):
                 pass
     return dirs, zones
 
@@ -175,7 +174,7 @@ def _fast_detect_board(
     h, w = gray.shape[:2]
     scale = 1.0
     work = gray
-    if max_width > 0 and w > max_width:
+    if 0 < max_width < w:
         scale = max_width / float(w)
         work = cv2.resize(gray, (max_width, int(round(h * scale))), interpolation=cv2.INTER_AREA)
 
@@ -183,7 +182,7 @@ def _fast_detect_board(
     flags = cv2.CALIB_CB_NORMALIZE_IMAGE
     for c, r in orientations:
         ok, corners = cv2.findChessboardCornersSB(work, (c - 1, r - 1), flags=flags)
-        if ok and corners is not None and len(corners) == (c - 1) * (r - 1):
+        if ok and corners is not None and corners.shape[0] == (c - 1) * (r - 1):
             pts = corners.reshape(-1, 2).astype(np.float32)
             if scale != 1.0:
                 pts = pts / scale
@@ -238,10 +237,7 @@ def _wait_for_still_pose(
                 center=center,
             )
 
-    while True:
-        now = clock_fn()
-        if deadline is not None and now >= deadline:
-            return "timeout"
+    while deadline is None or clock_fn() < deadline:
         try:
             gray = grab_gray_fn(s)
             poll_errors = 0
@@ -258,8 +254,8 @@ def _wait_for_still_pose(
             sleep_fn(poll_interval)
             continue
 
-        ok, corners = _fast_detect_board(gray, s.board_cols, s.board_rows)
-        if not ok or corners is None:
+        ok, det_corners = _fast_detect_board(gray, s.board_cols, s.board_rows)
+        if not ok or det_corners is None:
             anchor_corners = None
             settled_since = None
             _hint("  ⏳ 等待标定板进入画面...")
@@ -268,60 +264,62 @@ def _wait_for_still_pose(
                 sleep_fn(poll_interval)
             continue
 
-        mean_xy = corners.mean(axis=0)
-        center = (float(mean_xy[0]), float(mean_xy[1]))
+        mean_xy = det_corners.mean(axis=0)
+        board_center = (float(mean_xy[0]), float(mean_xy[1]))
         if min_move_px > 0 and last_center is not None:
-            move = math.hypot(center[0] - last_center[0], center[1] - last_center[1])
+            move = math.hypot(board_center[0] - last_center[0], board_center[1] - last_center[1])
             if move < min_move_px:
                 anchor_corners = None
                 settled_since = None
                 _hint("  👉 请把标定板挪到下一个位置/倾角...")
-                _push(gray, corners, "请把标定板挪到下一个位置/倾角...", "warn", center=center)
+                _push(gray, det_corners, "请把标定板挪到下一个位置/倾角...", "warn", center=board_center)
                 if poll_interval > 0:
                     sleep_fn(poll_interval)
                 continue
 
-        sharp: float | None = None
+        sharp_val: float | None = None
         if min_sharpness > 0:
-            sharp = board_sharpness(gray, corners)
-            if sharp < min_sharpness:
+            s_val = board_sharpness(gray, det_corners)
+            sharp_val = s_val
+            if s_val < min_sharpness:
                 anchor_corners = None
                 settled_since = None
-                _hint(f"  ⏳ 画面发虚/拖影（锐度 {sharp:.2f} < {min_sharpness:g}），请稳住标定板...")
-                _push(gray, corners, f"画面拖影/发虚（锐度 {sharp:.1f} < {min_sharpness:g}），请稳住...",
-                      "error", sharp=sharp, center=center)
+                _hint(f"  ⏳ 画面发虚/拖影（锐度 {s_val:.2f} < {min_sharpness:g}），请稳住标定板...")
+                _push(gray, det_corners, f"画面拖影/发虚（锐度 {s_val:.1f} < {min_sharpness:g}），请稳住...",
+                      "error", sharp=s_val, center=board_center)
                 if poll_interval > 0:
                     sleep_fn(poll_interval)
                 continue
 
         now = clock_fn()
         if anchor_corners is None:
-            anchor_corners = corners
+            anchor_corners = det_corners
             settled_since = now
             _hint("  ⏳ 检测到新位姿，请保持静止...")
-            _push(gray, corners, "检测到新位姿，请保持静止...", "warn", sharp=sharp, center=center)
+            _push(gray, det_corners, "检测到新位姿，请保持静止...", "warn", sharp=sharp_val, center=board_center)
             if poll_interval > 0:
                 sleep_fn(poll_interval)
             continue
 
-        shift = corners_shift_px(anchor_corners, corners)
+        shift = corners_shift_px(anchor_corners, det_corners)
         if shift <= still_px:
             if still_sec <= 0 or (settled_since is not None and (now - settled_since) >= still_sec):
-                _push(gray, corners, "已停稳，开始采集！请保持静止约 2–3 秒直到变绿...",
-                      "busy", sharp=sharp, center=center)
+                _push(gray, det_corners, "已停稳，开始采集！请保持静止约 2–3 秒直到变绿...",
+                      "busy", sharp=sharp_val, center=board_center)
                 return "ready"
-            _push(gray, corners, "正在确认静止，请稳住...", "ok", sharp=sharp, center=center)
+            _push(gray, det_corners, "正在确认静止，请稳住...", "ok", sharp=sharp_val, center=board_center)
             if poll_interval > 0:
                 sleep_fn(poll_interval)
             continue
 
-        anchor_corners = corners
+        anchor_corners = det_corners
         settled_since = now
         _hint(f"  ⏳ 标定板仍在移动（位移 {shift:.1f} px > {still_px:g} px），请稳住...")
-        _push(gray, corners, f"标定板移动中（{shift:.0f} px > {still_px:g} px），请稳住...",
-              "warn", sharp=sharp, center=center)
+        _push(gray, det_corners, f"标定板移动中（{shift:.0f} px > {still_px:g} px），请稳住...",
+              "warn", sharp=sharp_val, center=board_center)
         if poll_interval > 0:
             sleep_fn(poll_interval)
+    return "timeout"
 
 
 def _countdown(seconds: float, sleep_fn: Callable[[float], None]) -> None:
@@ -484,7 +482,7 @@ def run_auto_capture(
                 errors += 1
                 consecutive_errors += 1
                 err_msg = " ; ".join(
-                    x for x in (res.get("cam_error"), res.get("lidar_error")) if x
+                    str(x) for x in (res.get("cam_error"), res.get("lidar_error")) if x
                 )
                 print(f"  ❌ 采集失败 ({consecutive_errors}/{max_consecutive_errors}): {err_msg}")
                 if consecutive_errors >= max_consecutive_errors:
@@ -511,8 +509,14 @@ def run_auto_capture(
                 continue
 
             # 2) 位姿未移动（重复帧）自动丢弃
-            center = res.get("board_center")
-            corners_before = res.get("board_corners")
+            raw_center = res.get("board_center")
+            center: tuple[float, float] | None = None
+            if isinstance(raw_center, (tuple, list)) and len(raw_center) >= 2:
+                center = (float(raw_center[0]), float(raw_center[1]))
+            raw_corners = res.get("board_corners")
+            corners_before: np.ndarray | None = (
+                np.asarray(raw_corners) if raw_corners is not None else None
+            )
             if min_move_px > 0 and center is not None and last_center is not None:
                 dist = math.hypot(center[0] - last_center[0], center[1] - last_center[1])
                 if dist < min_move_px:
@@ -535,20 +539,21 @@ def run_auto_capture(
             if (min_sharpness > 0 and corners_before is not None) or preview is not None:
                 saved_gray = cv2.imread(res["image_path"], cv2.IMREAD_GRAYSCALE)
             if min_sharpness > 0 and corners_before is not None and saved_gray is not None:
-                sharp_val = board_sharpness(saved_gray, corners_before)
-                if sharp_val < min_sharpness:
+                sv = board_sharpness(saved_gray, corners_before)
+                sharp_val = sv
+                if sv < min_sharpness:
                     shutil.rmtree(pose_dir, ignore_errors=True)
                     dropped_blur += 1
                     print(
-                        f"  🗑 照片拖影或虚焦（棋盘锐度 {sharp_val:.2f} < {min_sharpness:g}），"
+                        f"  🗑 照片拖影或虚焦（棋盘锐度 {sv:.2f} < {min_sharpness:g}），"
                         f"已自动丢弃（累计 {dropped_blur}）"
                     )
                     if preview is not None:
                         preview.update(
                             img=saved_gray, corners=corners_before,
-                            status_text=f"照片拖影/发虚（锐度 {sharp_val:.1f} < {min_sharpness:g}），已丢弃",
+                            status_text=f"照片拖影/发虚（锐度 {sv:.1f} < {min_sharpness:g}），已丢弃",
                             level="error", n_valid=len(kept_dirs), target=target,
-                            zone_counts=zone_counts, sharpness=sharp_val, center=center,
+                            zone_counts=zone_counts, sharpness=sv, center=center,
                         )
                     continue
 
@@ -574,20 +579,21 @@ def run_auto_capture(
                                 level="error", n_valid=len(kept_dirs), target=target, zone_counts=zone_counts,
                             )
                         continue
-                    drift_val = corners_shift_px(corners_before, corners_after)
-                    if drift_val > max_drift_px:
+                    dv = corners_shift_px(corners_before, corners_after)
+                    drift_val = dv
+                    if dv > max_drift_px:
                         shutil.rmtree(pose_dir, ignore_errors=True)
                         dropped_drift += 1
                         print(
-                            f"  🗑 采集期间标定板晃动过大（前后位移 {drift_val:.1f} px > {max_drift_px:g} px），"
+                            f"  🗑 采集期间标定板晃动过大（前后位移 {dv:.1f} px > {max_drift_px:g} px），"
                             f"已自动丢弃（累计 {dropped_drift}）"
                         )
                         if preview is not None:
                             preview.update(
                                 img=after_gray, corners=corners_after,
-                                status_text=f"采集期间晃动过大（{drift_val:.1f} px > {max_drift_px:g} px），已丢弃",
+                                status_text=f"采集期间晃动过大（{dv:.1f} px > {max_drift_px:g} px），已丢弃",
                                 level="error", n_valid=len(kept_dirs), target=target,
-                                zone_counts=zone_counts, sharpness=sharp_val, drift_px=drift_val, center=center,
+                                zone_counts=zone_counts, sharpness=sharp_val, drift_px=dv, center=center,
                             )
                         continue
                 except Exception as e:
@@ -699,7 +705,7 @@ def run_auto_solve(
         "rms_point_plane_cm": round(float(ext_res["res"]["rms_m"]) * 100.0, 3),
         "n_poses": int(ext_res["n_poses"]),
     }
-    quality.update(ex_export._parse_report(ext_res["report_path"]))
+    quality.update(ex_export.parse_report(ext_res["report_path"]))
 
     board_str = f"{s.board_cols}x{s.board_rows}x{int(round(s.square_m * 1000))}mm"
     meta = {
@@ -739,7 +745,7 @@ def run_auto_solve(
         uv, rng = proj["uv"], proj["range"]
         sel = (rng >= 0.5) & (rng <= 30.0)
         sel &= (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
-        if sel.any():
+        if np.any(sel):
             vis = overlay.render_points(img, uv[sel], rng[sel], radius=1, alpha=0.85)
             cv2.imwrite(str(overlay_path), vis)
             overlay_written = str(overlay_path)
@@ -798,13 +804,7 @@ def main() -> int:
     ap.add_argument("--preview-port", type=int, default=8765, help="网页预览端口（默认 8765）")
     ap.add_argument("--preview-band", default="0.20,0.75",
                     help="预览中雷达竖直重叠区比例 y_min,y_max（默认 0.20,0.75 适配 3.6mm 镜头，传 off 关闭）")
-    ap.add_argument("--min-range", type=float, default=0.5, help="最小距离过滤（米）")
-    ap.add_argument("--max-range", type=float, default=0.0, help="最大距离过滤（米，0=不限）")
-    ap.add_argument("--connect-timeout", type=float, default=10.0, help="雷达连接超时（秒）")
-    ap.add_argument("--idle-timeout", type=float, default=5.0, help="雷达无数据超时（秒）")
-    ap.add_argument("--livox-exe", default=None, help="指定 livox_capture 可执行文件路径")
-    ap.add_argument("--host-ip", default=None, help="覆盖 .env 的 HOST_IP")
-    ap.add_argument("--lidar-ip", default=None, help="覆盖 .env 的 LIDAR_IP")
+    collect.add_livox_args(ap)
     ap.add_argument("--cam-sn", default="", help="写入 extrinsic.yaml 的相机 SN（可选）")
     ap.add_argument("--lidar-sn", default="", help="写入 extrinsic.yaml 的雷达 SN（可选）")
     ap.add_argument("--notes", default="自动连续采集标定", help="写入 extrinsic.yaml 的备注")
@@ -842,8 +842,9 @@ def main() -> int:
     preview_srv: PreviewServer | None = None
     if args.preview:
         band = parse_band(args.preview_band)
-        preview_srv = PreviewServer(port=args.preview_port, target=args.target, lidar_band=band)
-        actual_port = preview_srv.start()
+        srv = PreviewServer(port=args.preview_port, target=args.target, lidar_band=band)
+        actual_port = srv.start()
+        preview_srv = srv
         lan_ip = args.host_ip or s.host_ip
         print(f"📺 实时预览已启动：http://127.0.0.1:{actual_port}")
         if lan_ip:

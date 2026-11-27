@@ -25,17 +25,17 @@ from scipy.spatial import cKDTree
 from ..common import pcd
 from ..common.artifacts import load
 from ..common.config import ROOT
+from .overlay import project_cloud
 
 
 def build_index(ex, P: np.ndarray) -> dict:
-    Pc = P @ ex.R.T + ex.t
-    keep = Pc[:, 2] > 0.2
-    Pc, Pl = Pc[keep], P[keep]
-    uv, _ = cv2.projectPoints(Pc, np.zeros(3), np.zeros(3), ex.K, ex.D)
-    uv = uv.reshape(-1, 2)
+    proj = project_cloud(P, ex)
+    uv = proj["uv"]
     return {
-        "uv": uv, "Pc": Pc, "Pl": Pl,
-        "rng": np.linalg.norm(Pc, axis=1),
+        "uv": uv,
+        "Pc": proj["Pc"],
+        "Pl": proj["Pl"],
+        "rng": proj["range"],
         "tree": cKDTree(uv),
     }
 

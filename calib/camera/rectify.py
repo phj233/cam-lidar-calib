@@ -83,15 +83,22 @@ def is_identity_distortion(D: np.ndarray, tol: float = 1e-9) -> bool:
     return bool(np.all(np.abs(D) < tol))
 
 
-def build_maps(K, D, size, alpha=0.0, keep_k=False):
+def build_maps(
+    K: np.ndarray,
+    D: np.ndarray,
+    size: tuple[int, int],
+    alpha: float = 0.0,
+    keep_k: bool = False,
+) -> tuple[np.ndarray, tuple[int, int, int, int], np.ndarray, np.ndarray]:
     w, h = size
     if keep_k:
         Knew = K.copy()
-        roi = (0, 0, w, h)
+        roi_t = (0, 0, w, h)
     else:
         Knew, roi = cv2.getOptimalNewCameraMatrix(K, D, (w, h), alpha, (w, h))
+        roi_t = (int(roi[0]), int(roi[1]), int(roi[2]), int(roi[3]))
     mapx, mapy = cv2.initUndistortRectifyMap(K, D, None, Knew, (w, h), cv2.CV_32FC1)
-    return Knew, roi, mapx, mapy
+    return np.asarray(Knew, dtype=float), roi_t, mapx, mapy
 
 
 def fov_of(K, size):
@@ -153,7 +160,7 @@ def overlay_on_rectified(
     uv, rng = r["uv"], r["range"]
     sel = (rng >= min_range) & (rng <= max_range)
     sel &= (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
-    if not sel.any():
+    if not np.any(sel):
         return None
     vis_base = cv2.cvtColor(rect_img, cv2.COLOR_GRAY2BGR) if rect_img.ndim == 2 else rect_img
     return ex_overlay.render_points(vis_base, uv[sel], rng[sel], radius=radius, alpha=alpha)
@@ -196,7 +203,7 @@ def rectify_video(
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
     ext = os.path.splitext(out_path)[1].lower()
-    fourcc = cv2.VideoWriter_fourcc(*("XVID" if ext == ".avi" else "mp4v"))
+    fourcc = cv2.VideoWriter.fourcc(*("XVID" if ext == ".avi" else "mp4v"))
     writer = cv2.VideoWriter(out_path, fourcc, fps, (out_w, out_h))
     if not writer.isOpened():
         cap.release()
@@ -293,7 +300,7 @@ def main() -> int:
             "  请把 extrinsic.yaml 传给 --extrinsic 或 --intrinsics。"
         )
 
-    src = os.path.abspath(args.src)
+    src = os.path.abspath(str(args.src))
     if not os.path.exists(src):
         raise SystemExit(f"找不到 {src}")
 
@@ -322,8 +329,10 @@ def main() -> int:
     else:
         file_pairs = [(src, os.path.basename(src))]
 
-    maps = None
-    Knew = roi = K_eff = None
+    maps: tuple[np.ndarray, np.ndarray] | None = None
+    Knew: np.ndarray | None = None
+    roi: tuple[int, int, int, int] | None = None
+    K_eff: np.ndarray | None = None
     out_w, out_h = W, H
     done = 0
     overlaid = 0
@@ -344,15 +353,17 @@ def main() -> int:
         else:
             mapx, mapy = maps
 
+        assert Knew is not None and roi is not None
         out = cv2.remap(img, mapx, mapy, interpolation=cv2.INTER_LINEAR,
                         borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         rx, ry, rw, rh = roi
         do_crop = args.crop and not args.keep_k and rw > 0 and rh > 0
-        K_eff = Knew.copy()
+        k_cur = Knew.copy()
         if do_crop:
             out = out[ry:ry + rh, rx:rx + rw]
-            K_eff[0, 2] -= rx
-            K_eff[1, 2] -= ry
+            k_cur[0, 2] -= rx
+            k_cur[1, 2] -= ry
+        K_eff = k_cur
         out_h, out_w = out.shape[:2]
 
         dst = os.path.join(args.out, rel_path) if out_is_dir else args.out
@@ -364,7 +375,7 @@ def main() -> int:
             cld = find_paired_pcd(full_path, args.cloud if not os.path.isdir(src) else None)
             if cld is not None:
                 vis = overlay_on_rectified(
-                    out, cld, ex_obj.T, K_eff,
+                    out, cld, ex_obj.T, k_cur,
                     min_range=args.min_range, max_range=args.max_range,
                     radius=args.radius, alpha=args.overlay_alpha,
                 )
@@ -385,7 +396,7 @@ def main() -> int:
     print(f"  矫正 K_new: fx={K_eff[0,0]:.2f} fy={K_eff[1,1]:.2f} "
           f"cx={K_eff[0,2]:.2f} cy={K_eff[1,2]:.2f} ({out_w}x{out_h})")
     print(f"  视野: 水平 {hf0:.1f}° -> {hf1:.1f}°   垂直 {vf0:.1f}° -> {vf1:.1f}°")
-    if not args.keep_k:
+    if not args.keep_k and roi is not None:
         x, y, rw, rh = roi
         print(f"  有效区域: x={x}..{x+rw}  y={y}..{y+rh}（--crop 可裁到这个范围）")
 

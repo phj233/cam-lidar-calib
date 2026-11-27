@@ -24,7 +24,6 @@ import sys
 import cv2
 import numpy as np
 
-from ..common.config import ROOT
 from .rectify import build_maps, default_param_path, fov_of, is_identity_distortion, load_intrinsics
 
 GAP = 10
@@ -32,11 +31,13 @@ HEADER = 76
 FOOTER = 34
 
 
-def put(img, text, org, scale=0.5, color=(255, 255, 255), thick=1):
+def put(img: np.ndarray, text: str, org: tuple[int, int], scale: float = 0.5,
+        color: tuple[int, int, int] = (255, 255, 255), thick: int = 1) -> None:
     cv2.putText(img, text, org, cv2.FONT_HERSHEY_SIMPLEX, scale, color, thick, cv2.LINE_AA)
 
 
-def draw_grid(img, n=8, color=(0, 210, 255), alpha=0.6):
+def draw_grid(img: np.ndarray, n: int = 8, color: tuple[int, int, int] = (0, 210, 255),
+              alpha: float = 0.6) -> np.ndarray:
     """叠等距直线网格。网格先画在"无畸变"的图上，之后随图像一起被畸变/矫正。"""
     overlay = img.copy()
     h, w = img.shape[:2]
@@ -48,7 +49,7 @@ def draw_grid(img, n=8, color=(0, 210, 255), alpha=0.6):
     return cv2.addWeighted(overlay, alpha, img, 1 - alpha, 0)
 
 
-def synthesize_distortion(img, K, D):
+def synthesize_distortion(img: np.ndarray, K: np.ndarray, D: np.ndarray) -> np.ndarray:
     """按 OpenCV 畸变模型，从"无畸变"图像合成"相机实际会拍到"的畸变图。
 
     对每个畸变像素 p_d，用 undistortPoints 求出它来自哪个理想像素 p_u，
@@ -62,7 +63,7 @@ def synthesize_distortion(img, K, D):
                      interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def panel(img, w):
+def panel(img: np.ndarray, w: int) -> np.ndarray:
     h = int(round(img.shape[0] * w / img.shape[1]))
     return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
 
@@ -149,7 +150,7 @@ def main() -> int:
 
     hf0, vf0 = fov_of(K, (W, H))
     hf1, vf1 = fov_of(Knew, (W, H))
-    foot = (f"D=[{', '.join(f'{v:+.4f}' for v in D)}]   "
+    foot = (f"D=[{', '.join(f'{float(v):+.4f}' for v in D)}]   "
             f"HFOV {hf0:.1f}->{hf1:.1f}deg   VFOV {vf0:.1f}->{vf1:.1f}deg   "
             f"K_new fx={Knew[0,0]:.1f}")
     put(canvas, foot, (GAP, HEADER + ph + 22), 0.45, (195, 195, 195))

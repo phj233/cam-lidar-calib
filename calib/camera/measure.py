@@ -117,7 +117,7 @@ def main() -> None:
 
     # --- 3. 格距 / 焦距
     if args.square_mm:
-        f = s * args.distance / (args.square_mm / 1000.0)
+        f = float(s * args.distance / (args.square_mm / 1000.0))
         hf, vf = fov_from_focal(f, W, H)
         print(f"\n按格距 {args.square_mm:g} mm 计算：")
         print(f"  → 焦距 f ≈ {f:.1f} px")

@@ -8,12 +8,12 @@
 """
 from __future__ import annotations
 
-from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import threading
 import time
-from typing import Iterable
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, cast
 
 import cv2
 import numpy as np
@@ -120,7 +120,7 @@ def annotate_frame(
 
     h, w = vis.shape[:2]
     scale = 1.0
-    if max_width > 0 and w > max_width:
+    if 0 < max_width < w:
         scale = max_width / float(w)
         vis = cv2.resize(vis, (max_width, int(round(h * scale))), interpolation=cv2.INTER_AREA)
     vh, vw = vis.shape[:2]
@@ -230,7 +230,8 @@ class PreviewServer:
         server_ref = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, format: str, *args) -> None:  # noqa: A002
+            # noinspection PyShadowingBuiltins
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                 return
 
             def do_GET(self) -> None:
@@ -303,11 +304,13 @@ class PreviewServer:
             allow_reuse_address = True
             daemon_threads = True
 
-        self._httpd = _ReuseHTTPServer((self.host, self.requested_port), Handler)
-        self.port = int(self._httpd.server_address[1])
+        httpd = _ReuseHTTPServer((self.host, self.requested_port), cast(Any, Handler))
+        self._httpd = httpd
+        self.port = int(httpd.server_address[1])
         self._running = True
-        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
-        self._thread.start()
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        self._thread = thread
+        thread.start()
         return self.port
 
     def update(
@@ -388,4 +391,4 @@ def parse_band(spec: str | None) -> tuple[float, float] | None:
     parts = [float(x.strip()) for x in spec.split(",")]
     if len(parts) != 2 or not (0.0 <= parts[0] < parts[1] <= 1.0):
         raise SystemExit(f"无效的 --preview-band 参数: {spec}（应为如 0.20,0.75）")
-    return (parts[0], parts[1])
+    return parts[0], parts[1]

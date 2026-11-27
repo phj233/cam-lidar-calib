@@ -88,7 +88,8 @@ def build_livox_cmd(
     if frames is not None and frames > 0:
         cmd += ["--frames", str(frames)]
     else:
-        cmd += ["--duration", f"{duration if duration is not None else 2.0:g}"]
+        dur = 2.0 if duration is None else duration
+        cmd += ["--duration", f"{dur:g}"]
     cmd += ["--out", str(out_pcd)]
     if min_range > 0:
         cmd += ["--min-range", f"{min_range:g}"]
@@ -197,9 +198,10 @@ def collect_session(
                     hint = _LIVOX_EXIT_HINTS.get(lidar_rc, "")
                     tail = (err or _out).strip().splitlines()[-3:]
                     detail = " | ".join(tail)
-                    lidar_err = f"退出码 {lidar_rc}" + (f"（{hint}）" if hint else "")
+                    msg = f"退出码 {lidar_rc}" + (f"（{hint}）" if hint else "")
                     if detail:
-                        lidar_err += f": {detail}"
+                        msg += f": {detail}"
+                    lidar_err = msg
             except subprocess.TimeoutExpired:
                 lidar_err = f"执行超时（>{sub_timeout:.0f}s）"
             except Exception as e:
@@ -268,6 +270,17 @@ def collect_session(
     }
 
 
+def add_livox_args(ap: argparse.ArgumentParser) -> None:
+    """为 collect / auto 等 CLI 注册通用的 Livox 采集参数。"""
+    ap.add_argument("--min-range", type=float, default=0.5, help="最小距离过滤（米）")
+    ap.add_argument("--max-range", type=float, default=0.0, help="最大距离过滤（米，0=不限）")
+    ap.add_argument("--connect-timeout", type=float, default=10.0, help="雷达连接超时（秒）")
+    ap.add_argument("--idle-timeout", type=float, default=5.0, help="雷达无数据超时（秒）")
+    ap.add_argument("--livox-exe", default=None, help="指定 livox_capture 可执行文件路径")
+    ap.add_argument("--host-ip", default=None, help="覆盖 .env 的 HOST_IP")
+    ap.add_argument("--lidar-ip", default=None, help="覆盖 .env 的 LIDAR_IP")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="同步采集单个位姿（相机抓图 + 雷达点云 + 棋盘快检）")
     ap.add_argument("--out", default=str(config.ROOT / "data" / "sessions"),
@@ -276,13 +289,7 @@ def main() -> int:
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--duration", type=float, default=2.0, help="雷达积累时长（秒，默认 2.0）")
     g.add_argument("--frames", type=int, default=None, help="雷达积累帧数（与 --duration 二选一）")
-    ap.add_argument("--min-range", type=float, default=0.5, help="最小距离过滤（米）")
-    ap.add_argument("--max-range", type=float, default=0.0, help="最大距离过滤（米，0=不限）")
-    ap.add_argument("--connect-timeout", type=float, default=10.0, help="雷达连接超时（秒）")
-    ap.add_argument("--idle-timeout", type=float, default=5.0, help="雷达无数据超时（秒）")
-    ap.add_argument("--livox-exe", default=None, help="指定 livox_capture 可执行文件路径")
-    ap.add_argument("--host-ip", default=None, help="覆盖 .env 的 HOST_IP")
-    ap.add_argument("--lidar-ip", default=None, help="覆盖 .env 的 LIDAR_IP")
+    add_livox_args(ap)
     ap.add_argument("--no-check", action="store_true", help="跳过现场棋盘角点快检")
     ap.add_argument("--keep-failed", action="store_true", help="失败时保留已写入的半成品目录")
     ap.add_argument("--dry-run", action="store_true", help="只打印将要执行的命令与目录，不采集")

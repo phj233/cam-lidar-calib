@@ -24,7 +24,7 @@ from ..common.config import ROOT
 CST = timezone(timedelta(hours=8))
 
 
-def _parse_report(path: str) -> dict:
+def parse_report(path: str) -> dict:
     """从 extract_board 生成的 report.md 里抠出精度指标（拿不到就跳过，不编造）。"""
     if not path or not os.path.exists(path):
         return {}
@@ -87,7 +87,7 @@ def main() -> int:
             quality[k] = float(z[k]) if k == "rms_m" else int(z[k])
     if "rms_m" in quality:
         quality["rms_point_plane_cm"] = round(quality["rms_m"] * 100, 3)
-    quality.update({k: v for k, v in _parse_report(args.report).items()})
+    quality.update({k: v for k, v in parse_report(args.report).items()})
 
     meta = {
         "board": args.board or "(未记录)",

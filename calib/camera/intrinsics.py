@@ -5,8 +5,8 @@
 from __future__ import annotations
 
 import argparse
-import glob
 import os
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -22,10 +22,8 @@ _FOV_TABLE = [
 
 def board_object_points(cols: int, rows: int, square_m: float) -> np.ndarray:
     """内角点坐标，板心为原点（与 synth.py 保持一致）。"""
-    xs = (np.arange(cols - 1) - (cols - 2) / 2) * square_m
-    ys = (np.arange(rows - 1) - (rows - 2) / 2) * square_m
-    gx, gy = np.meshgrid(xs, ys)
-    return np.stack([gx.ravel(), gy.ravel(), np.zeros(gx.size)], axis=-1).astype(np.float32)
+    xy = _grid_xy(cols, rows, square_m)
+    return np.column_stack([xy, np.zeros(len(xy), dtype=np.float32)])
 
 
 def detect_corners(gray: np.ndarray, pattern: tuple[int, int]):
@@ -85,7 +83,7 @@ def detect_board(gray: np.ndarray, cols: int, rows: int, max_rms_px: float = 1.5
 
     返回 (ok, 规范化角点, cols_eff, rows_eff)。
     """
-    best = None
+    best: tuple[float, np.ndarray, int, int] | None = None
     orientations = [(cols, rows)] if cols == rows else [(cols, rows), (rows, cols)]
     for c, r in orientations:
         ok, corners = detect_corners(gray, (c - 1, r - 1))
@@ -117,12 +115,10 @@ _IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp"}
 
 def find_images(root: str) -> list[str]:
     """递归收集目录下的图像文件（同时兼容平铺目录 data/intrinsics 与会话目录 data/sessions）。"""
-    out = []
-    for dirpath, _, names in os.walk(root):
-        for n in names:
-            if os.path.splitext(n)[1].lower() in _IMG_EXT:
-                out.append(os.path.join(dirpath, n))
-    return sorted(out)
+    return sorted(
+        str(p) for p in Path(root).rglob("*")
+        if p.is_file() and p.suffix.lower() in _IMG_EXT
+    )
 
 
 def _display_name(path: str, use_parent: bool) -> str:
@@ -158,7 +154,10 @@ def calibrate(image_paths: list[str], cols: int, rows: int, square_m: float,
         raise SystemExit(f"可用图像只有 {len(used)} 张，至少 6 张（建议 20+）。"
                          f"\n被拒: {rejected[:5]}")
 
-    h, w = cv2.imread(used[0], cv2.IMREAD_GRAYSCALE).shape[:2]
+    first_img = cv2.imread(used[0], cv2.IMREAD_GRAYSCALE)
+    if first_img is None:
+        raise SystemExit(f"读不出图像: {used[0]}")
+    h, w = first_img.shape[:2]
 
     def _fit(op, ip):
         rms_, K_, D_, rvecs_, tvecs_ = cv2.calibrateCamera(

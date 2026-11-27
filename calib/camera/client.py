@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import base64
 import json
 import socket
 import urllib.error
@@ -105,7 +104,6 @@ def probe_rtsp(cfg: Settings, timeout: float = 5.0) -> bool:
 def grab_rtsp(cfg: Settings, n: int = 1, warmup: int = 10):
     """用 OpenCV 从 RTSP 抓 n 帧（返回 list[np.ndarray]）。"""
     import cv2
-    import numpy as np
 
     url = cfg.rtsp_url
     # 打印时隐去密码（兼容 URL 编码后的密码）
@@ -139,6 +137,6 @@ if __name__ == "__main__":
     try:
         print("型号:", device_type(s))
         print("系统:", json.dumps(system_info(s), ensure_ascii=False, indent=2))
-    except CameraError as e:
-        print("ISAPI 失败:", e)
+    except CameraError as err:
+        print("ISAPI 失败:", err)
         sys.exit(2)

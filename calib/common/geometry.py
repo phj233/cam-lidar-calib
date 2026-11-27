@@ -80,7 +80,7 @@ def plane_from_points(P: np.ndarray, thresh: float = 0.02, iters: int = 500,
     n *= 1.0 if n @ centroid > 0 else -1.0   # 法向朝向质心（即远离传感器原点）
     d = -n @ centroid
     mask = np.abs(P @ n + d) < thresh
-    return n, float(d), mask
+    return np.asarray(n, dtype=float), float(d), mask
 
 
 def camera_plane_from_board(R_bc: np.ndarray, t_bc: np.ndarray
@@ -116,8 +116,7 @@ def kabsch_rotation(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
 
 
 def solve_translation_from_planes(normals_cam: np.ndarray, offsets_cam: np.ndarray,
-                                  normals_lid: np.ndarray, offsets_lid: np.ndarray,
-                                  R: np.ndarray) -> np.ndarray:
+                                  offsets_lid: np.ndarray) -> np.ndarray:
     """由平面约束解平移：n_i·t = ρ_i' ，其中 ρ_i = -d_lid。
 
     推导：平面写作 m·p + d_lid = 0，即 m·p = -d_lid ≡ ρ。

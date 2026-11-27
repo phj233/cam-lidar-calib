@@ -12,7 +12,7 @@ import time
 
 from ..common import config
 from ..camera import client as cam
-def cmd_info(args, s) -> int:
+def cmd_info(_args, s) -> int:
     try:
         print("型号:", cam.device_type(s))
         info = cam.system_info(s)
