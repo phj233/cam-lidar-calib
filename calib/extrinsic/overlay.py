@@ -33,8 +33,10 @@ def project_cloud(P: np.ndarray, ex) -> dict:
 
 
 def render_points(img: np.ndarray, uv: np.ndarray, rng: np.ndarray,
-                  radius: int = 1, alpha: float = 0.85) -> np.ndarray:
-    """按距离染色（近红远蓝）并将点云向量化叠到图像上，近点覆盖远点。"""
+                  radius: int = 1, alpha: float = 0.85,
+                  values: np.ndarray | None = None,
+                  colormap: int = cv2.COLORMAP_JET) -> np.ndarray:
+    """按距离或指定标量染色并将点云向量化叠到图像上，近点覆盖远点。"""
     out = img.copy()
     if len(uv) == 0:
         return out
@@ -43,12 +45,12 @@ def render_points(img: np.ndarray, uv: np.ndarray, rng: np.ndarray,
     # 远点先画、近点后画，确保前景不被背景盖掉
     order = np.argsort(-rng)
     uv_s = uv[order]
-    rng_s = rng[order]
+    sc_s = rng[order] if values is None else np.asarray(values)[order]
 
-    lo, hi = np.percentile(rng_s, [2, 98])
-    t = np.clip((rng_s - lo) / max(hi - lo, 1e-6), 0, 1)
+    lo, hi = np.percentile(sc_s, [2, 98])
+    t = np.clip((sc_s - lo) / max(hi - lo, 1e-6), 0, 1)
     colors = cv2.applyColorMap((t * 255).astype(np.uint8).reshape(-1, 1),
-                               cv2.COLORMAP_JET).reshape(-1, 3)
+                               colormap).reshape(-1, 3)
 
     u = uv_s[:, 0].astype(np.int32)
     v = uv_s[:, 1].astype(np.int32)
@@ -57,23 +59,18 @@ def render_points(img: np.ndarray, uv: np.ndarray, rng: np.ndarray,
     layer = np.zeros_like(out)
     mask = np.zeros((h, w), dtype=bool)
 
-    if r == 0:
-        valid = (u >= 0) & (u < w) & (v >= 0) & (v < h)
-        layer[v[valid], u[valid]] = colors[valid]
-        mask[v[valid], u[valid]] = True
-    else:
-        offsets = [
-            (du, dv)
-            for dv in range(-r, r + 1)
-            for du in range(-r, r + 1)
-            if du * du + dv * dv <= r * r
-        ]
-        for du, dv in offsets:
-            uu = u + du
-            vv = v + dv
-            valid = (uu >= 0) & (uu < w) & (vv >= 0) & (vv < h)
-            layer[vv[valid], uu[valid]] = colors[valid]
-            mask[vv[valid], uu[valid]] = True
+    offsets = [(0, 0)] if r == 0 else [
+        (du, dv)
+        for dv in range(-r, r + 1)
+        for du in range(-r, r + 1)
+        if du * du + dv * dv <= r * r
+    ]
+    for du, dv in offsets:
+        uu = u + du
+        vv = v + dv
+        valid = (uu >= 0) & (uu < w) & (vv >= 0) & (vv < h)
+        layer[vv[valid], uu[valid]] = colors[valid]
+        mask[vv[valid], uu[valid]] = True
 
     if mask.any():
         blended = (
@@ -115,7 +112,7 @@ def main() -> int:
     sel &= (uv[:, 0] >= 0) & (uv[:, 0] < w) & (uv[:, 1] >= 0) & (uv[:, 1] < h)
 
     n_total = len(P)
-    n_kept = int(sel.sum())
+    n_kept = int(np.sum(sel))
     print(f"点云 {n_total} 点 -> 画面上 {n_kept} 点（{n_kept / max(n_total,1) * 100:.1f}%）")
     if n_kept:
         print(f"  画面内距离范围: {rng[sel].min():.2f} ~ {rng[sel].max():.2f} m")
@@ -124,7 +121,7 @@ def main() -> int:
     if n_kept:
         img = render_points(img, uv[sel], rng[sel], radius=args.radius, alpha=args.alpha)
 
-    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+    os.makedirs(os.path.dirname(str(args.out)) or ".", exist_ok=True)
     cv2.imwrite(args.out, img)
     print(f"已保存: {args.out}")
     return 0

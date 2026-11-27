@@ -24,3 +24,8 @@ __pycache__/
 # 临时文件
 .tmp_*
 *.lvx2
+
+# data/result* 下批量生成的可视化/去畸变/对比产物目录（保留顶层核心标定结果文件）
+# 例如：viewer/、color_cloud/、rectify/、rectified/、compare/、compare_cloud/
+data/result*/*/
+data/sessions_synth/

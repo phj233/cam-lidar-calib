@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>真彩 3D 实景与标定看板</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="view2dWrap"><canvas id="cv2d"></canvas></div>
+<div id="viewVideoWrap" class="hidden">
+  <div class="video-card">
+    <div class="video-bar" id="videoTabs"></div>
+    <video id="demoVideo" controls loop playsinline></video>
+  </div>
+</div>
+
+<div id="loadingToast" class="toast hidden">正在加载帧数据...</div>
+
+<div id="hud">
+  <h1 id="appTitle">真彩 3D 实景与标定看板</h1>
+  <div class="badge" id="qualityBadge">加载中...</div>
+  <div class="meta" id="frameMeta">等待数据...</div>
+
+  <!-- 多帧切换条（批量模式自动显示） -->
+  <div class="row hidden" id="poseSwitcherRow">
+    <label for="poseSelect">位姿切换 <span class="val" id="poseCounter">1 / 1</span></label>
+    <div class="pose-bar">
+      <button id="prevPoseBtn" title="上一帧 (←)">◀</button>
+      <select id="poseSelect"></select>
+      <button id="nextPoseBtn" title="下一帧 (→)">▶</button>
+      <button id="playSeqBtn" title="自动轮播位姿">轮播</button>
+    </div>
+  </div>
+
+  <div class="tabs" id="mainTabs">
+    <button data-tab="3d" class="active">3D 实景</button>
+    <button data-tab="2d">2D 对比</button>
+    <button data-tab="video" id="videoTabBtn" class="hidden">演示视频</button>
+  </div>
+
+  <!-- 3D 控制面板 -->
+  <div id="panel3d">
+    <div class="row">
+      <label>表现模式</label>
+      <div class="btns3" id="renderBtns">
+        <button data-render="mesh" class="active">高清贴图</button>
+        <button data-render="points">原始点云</button>
+        <button data-render="both">贴图+点云</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label>点云着色</label>
+      <div class="btns" id="modeBtns">
+        <button data-mode="0" class="active">真彩 RGB</button>
+        <button data-mode="1">距离 Range</button>
+        <button data-mode="2">反射强度</button>
+        <button data-mode="3">高度 Z</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label for="ptSize">点大小（透视自适应） <span class="val" id="ptVal">1.6</span></label>
+      <input id="ptSize" type="range" min="0.6" max="5.0" step="0.2" value="1.6" />
+    </div>
+
+    <div class="row">
+      <label>预设视角</label>
+      <div class="btns" id="viewBtns">
+        <button data-view="default">默认 3/4</button>
+        <button data-view="camera">相机视角</button>
+        <button data-view="bev">俯视 BEV</button>
+        <button data-view="side">侧视图</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label>空间辅助层</label>
+      <div class="btns">
+        <button id="frustumBtn" class="active">FOV 视锥：开</button>
+        <button id="gridBtn">BEV 网格：关</button>
+        <button id="boardsBtn">标定板(0)：关</button>
+        <button id="axisBtn" class="active">坐标轴：开</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label>动态演示与导出</label>
+      <div class="btns3">
+        <button id="orbitBtn">自动环绕</button>
+        <button id="shot3dBtn">截图 PNG</button>
+        <button id="recBtn">录屏 WebM</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="btns">
+        <button id="bgBtn">背景：深黑</button>
+        <button id="resetBtn">重置视角</button>
+      </div>
+    </div>
+
+    <div class="tips">
+      左键旋转 · 右键/Shift平移 · 滚轮缩放 · ←/→ 切帧<br />
+      红 X(前) · 绿 Y(左) · 蓝 Z(上) · 绿框 当前位姿板
+    </div>
+  </div>
+
+  <!-- 2D 控制面板 -->
+  <div id="panel2d" class="hidden">
+    <div class="row">
+      <label>右侧叠加层（左侧为原图）</label>
+      <div class="btns" id="ovBtns">
+        <button data-ov="intensity" class="active">反射强度（核黑白格）</button>
+        <button data-ov="range">距离 Range</button>
+        <button data-ov="height">高度 Z</button>
+        <button data-ov="edge">边缘对齐验证</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <label for="splitRange">对比滑块位置 <span class="val" id="splitVal">50%</span></label>
+      <input id="splitRange" type="range" min="0" max="100" step="1" value="50" />
+    </div>
+
+    <div class="row">
+      <label>点击画面任意位置反查 3D 坐标</label>
+      <div class="probe" id="probeBox">点击图像中任意物体查看 X / Y / Z、距离与反射强度</div>
+    </div>
+
+    <div class="row">
+      <div class="btns">
+        <button id="shot2dBtn">截图 PNG</button>
+        <button id="clearProbeBtn">清除标点</button>
+      </div>
+    </div>
+
+    <div class="tips">
+      边缘对齐图例：青=图像边缘 · 红橙=雷达深度边 · 亮绿=重合
+    </div>
+  </div>
+
+  <!-- 视频面板说明 -->
+  <div id="panelVideo" class="hidden">
+    <div class="tips" style="border-top:none; margin-top:0; padding-top:0;">
+      离线 MP4 演示视频播放器。上方标签可切换不同模式生成的 MP4 视频，支持循环播放与全屏。
+    </div>
+  </div>
+</div>
+
+<script src="frames/manifest.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

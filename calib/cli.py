@@ -26,6 +26,7 @@ COMMANDS: dict[str, tuple[str, str, str]] = {
     "export":      ("外参", "calib.extrinsic.export", "打包成 extrinsic.yaml"),
     "overlay":     ("外参", "calib.extrinsic.overlay", "点云叠到图像上"),
     "lookup":      ("外参", "calib.extrinsic.lookup", "像素反查 3D"),
+    "viz":         ("外参", "calib.viz.cli", "多维点云可视化（3D 真彩网格/PLY/2D 滑块对比/视频/多帧看板）"),
     # 自测
     "test-unit":       ("自测", "calib.tests.test_unit", "单元测试（config/extract/overlay/lookup/import/collect）"),
     "test-solver":     ("自测", "calib.tests.test_solver", "外参求解器 5 个用例"),
