@@ -13,23 +13,15 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from ..camera.intrinsics import calibrate
+from ..extrinsic import synth
 
-COLS, ROWS, SQ = 9, 7, 0.10
-W, H = 1920, 1080
-
-
-def make_board_image() -> np.ndarray:
-    img = np.full((ROWS * 100, COLS * 100), 255, np.uint8)
-    for r in range(ROWS):
-        for c in range(COLS):
-            if (r + c) % 2 == 0:
-                img[r * 100:(r + 1) * 100, c * 100:(c + 1) * 100] = 0
-    return img
+COLS, ROWS, SQ = synth.BOARD_COLS, synth.BOARD_ROWS, synth.SQUARE_M
+W, H = synth.IMG_W, synth.IMG_H
 
 
 def render(K: np.ndarray, n: int, seed: int, out_dir: str) -> list[str]:
     rng = np.random.default_rng(seed)
-    board = make_board_image()
+    board = synth.make_checkerboard_image(COLS, ROWS, cell_px=100)
     half_w, half_h = COLS * SQ / 2, ROWS * SQ / 2
     board_m = np.array([[-half_w, -half_h], [half_w, -half_h],
                         [half_w, half_h], [-half_w, half_h]], np.float32)
@@ -41,16 +33,10 @@ def render(K: np.ndarray, n: int, seed: int, out_dir: str) -> list[str]:
         tries += 1
         az, el = rng.uniform(-18, 18), rng.uniform(-12, 12)
         dist = rng.uniform(2.0, 5.0)
-        d = np.array([np.sin(np.radians(az)) * np.cos(np.radians(el)),
-                      -np.sin(np.radians(el)),
-                      np.cos(np.radians(az)) * np.cos(np.radians(el))])
-        z_b = -d / np.linalg.norm(d)
-        up = np.array([0.0, -1.0, 0.0])
-        x_b = np.cross(up, z_b); x_b /= np.linalg.norm(x_b)
-        y_b = np.cross(z_b, x_b)
+        d = synth.look_direction(az, el)
         # 一半的图故意把板转 90°：内角点从 9x7 变成 7x9，用来验证双向识别
         z_rot = 90.0 if len(paths) % 2 else 0.0
-        R = (np.column_stack([x_b, y_b, z_b])
+        R = (synth.board_basis(d)
              @ Rotation.from_euler("xy", [rng.uniform(-30, 30), rng.uniform(-30, 30)],
                                    degrees=True).as_matrix()
              @ Rotation.from_euler("z", z_rot, degrees=True).as_matrix())

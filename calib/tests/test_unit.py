@@ -311,15 +311,9 @@ class TestBoardOrientations(unittest.TestCase):
                 tries += 1
                 az, el = rng.uniform(-14, 14), rng.uniform(-9, 9)
                 dist = rng.uniform(2.0, 3.6)
-                d = np.array([np.sin(np.radians(az)) * np.cos(np.radians(el)),
-                              -np.sin(np.radians(el)),
-                              np.cos(np.radians(az)) * np.cos(np.radians(el))])
-                z_b = -d / np.linalg.norm(d)
-                x_b = np.cross(np.array([0.0, -1.0, 0.0]), z_b)
-                x_b /= np.linalg.norm(x_b)
-                y_b = np.cross(z_b, x_b)
+                d = synth.look_direction(az, el)
                 z_rot = angles[len(paths) % len(angles)] + rng.uniform(-12, 12)
-                R = (np.column_stack([x_b, y_b, z_b])
+                R = (synth.board_basis(d)
                      @ Rotation.from_euler("xy", [rng.uniform(-25, 25), rng.uniform(-25, 25)],
                                            degrees=True).as_matrix()
                      @ Rotation.from_euler("z", z_rot, degrees=True).as_matrix())
@@ -349,8 +343,10 @@ class TestBoardOrientations(unittest.TestCase):
                 # 外参 PnP 对 0°/90°/180°/-90° 均应准确通过
                 for p in paths[:4]:
                     g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+                    assert g is not None
                     pose = extract._board_pose(g, K_true, np.zeros(5), cfg_c, cfg_r, sq)
                     self.assertIsNotNone(pose)
+                    assert pose is not None
                     self.assertLess(pose[0], 0.5)
 
     def test_find_images_recursive_sessions(self):
@@ -398,9 +394,12 @@ class TestAuto(unittest.TestCase):
         self.assertGreater(s_sharp, 4.0)
 
         # 水平、垂直、斜向 15px 运动拖影以及重度虚焦均应被拦下 (< 2.0)
-        blur_h = cv2.filter2D(sharp, -1, np.ones((1, 15), np.float32) / 15.0)
-        blur_v = cv2.filter2D(sharp, -1, np.ones((15, 1), np.float32) / 15.0)
-        blur_d = cv2.filter2D(sharp, -1, np.eye(15, dtype=np.float32) / 15.0)
+        k_h = np.full((1, 15), 1.0 / 15.0, dtype=np.float32)
+        k_v = np.full((15, 1), 1.0 / 15.0, dtype=np.float32)
+        k_d = np.asarray(np.eye(15, dtype=np.float32) / 15.0, dtype=np.float32)
+        blur_h = cv2.filter2D(sharp, -1, k_h)
+        blur_v = cv2.filter2D(sharp, -1, k_v)
+        blur_d = cv2.filter2D(sharp, -1, k_d)
         defocus = cv2.GaussianBlur(sharp, (13, 13), 4.0)
         for blurred in (blur_h, blur_v, blur_d, defocus):
             self.assertLess(auto.board_sharpness(blurred, corners), 2.0)
@@ -475,7 +474,7 @@ class TestAuto(unittest.TestCase):
         sharp_a = self._make_board_canvas(x0=180, y0=80)
         sharp_a_micro = self._make_board_canvas(x0=188, y0=84)   # 手持微晃 ~8.9 px <= 15 px（应放行）
         sharp_a_big_drift = self._make_board_canvas(x0=230, y0=80)  # 大幅晃动 50 px > 15 px（应丢弃）
-        blur_a = cv2.filter2D(sharp_a, -1, np.ones((1, 15), np.float32) / 15.0)  # 拖影（应丢弃）
+        blur_a = cv2.filter2D(sharp_a, -1, np.full((1, 15), 1.0 / 15.0, dtype=np.float32))  # 拖影（应丢弃）
 
         ok_a, corners_a, _, _ = intrinsics.detect_board(sharp_a, 6, 8)
         self.assertTrue(ok_a)
@@ -617,6 +616,7 @@ class TestPreview(unittest.TestCase):
                 self.assertTrue(jpg.startswith(b"\xff\xd8"))
                 decoded = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
                 self.assertIsNotNone(decoded)
+                assert decoded is not None
                 self.assertEqual(decoded.shape[1], 800)
 
 
@@ -646,6 +646,7 @@ class TestRectify(unittest.TestCase):
             self.assertEqual((w2, h2), (1920, 1080))
             ex = rectify.extract_extrinsic(m2, K2, D2, w2, h2)
             self.assertIsNotNone(ex)
+            assert ex is not None
             np.testing.assert_allclose(ex.T, T, atol=1e-5)
 
     def test_recursive_batch_rectify_with_cloud_overlay_and_video(self):
@@ -699,7 +700,7 @@ class TestRectify(unittest.TestCase):
             # 2) 视频直接去畸变
             in_vid = root / "in.mp4"
             out_vid = root / "out.mp4"
-            wr = cv2.VideoWriter(str(in_vid), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (w, h))
+            wr = cv2.VideoWriter(str(in_vid), cv2.VideoWriter.fourcc(*"mp4v"), 10.0, (w, h))
             for _ in range(4):
                 wr.write(img)
             wr.release()
@@ -708,6 +709,97 @@ class TestRectify(unittest.TestCase):
             self.assertEqual((ow, oh), (w, h))
             self.assertTrue(out_vid.exists() and out_vid.stat().st_size > 0)
             self.assertGreater(K_eff[0, 0], 0)
+
+
+class TestViz(unittest.TestCase):
+    @staticmethod
+    def _make_scene():
+        w, h = 160, 120
+        K = np.array([[120.0, 0.0, w / 2.0], [0.0, 120.0, h / 2.0], [0.0, 0.0, 1.0]])
+        D = np.zeros(5)
+        T = np.eye(4)
+        T[:3, :3] = np.array([[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]])
+        ex = Extrinsic(T=T, K=K, D=D, width=w, height=h, quality={"rms_point_plane_cm": 1.2})
+        img = np.full((h, w, 3), (30, 140, 220), dtype=np.uint8)
+        # 在相机前方 z=3m 构造规则平面点云 + 一块 z=2m 遮挡前景
+        xs, ys = np.meshgrid(np.linspace(-1.2, 1.2, 40), np.linspace(-0.9, 0.9, 30))
+        Pc_bg = np.column_stack([xs.ravel(), ys.ravel(), np.full(xs.size, 3.0)])
+        Pc_fg = np.array([[0.0, 0.0, 2.0], [0.05, 0.0, 2.0]])
+        Pc = np.vstack([Pc_bg, Pc_fg])
+        Pl = (Pc - ex.t) @ ex.R
+        inten = np.linspace(10.0, 200.0, len(Pl), dtype=np.float32)
+        return ex, img, Pl, inten
+
+    def test_colorize_mesh_overlay_ply_and_viewer_site(self):
+        from calib.viz import (
+            build_overlay2d_data,
+            build_textured_mesh,
+            colorize_points,
+            pack_frame_payload,
+            write_frame_js,
+            write_ply,
+            write_viewer_site,
+        )
+
+        ex, img, Pl, inten = self._make_scene()
+        cloud = colorize_points(Pl, inten, img, ex, z_buffer_tol=0.15)
+        self.assertGreater(len(cloud.xyz), 500)
+        # BGR=(30,140,220) -> RGB=(220,140,30)
+        self.assertEqual(tuple(cloud.rgb[0].tolist()), (220, 140, 30))
+
+        mesh = build_textured_mesh(Pl, img, ex, grid_w=40, grid_h=30)
+        self.assertGreater(len(mesh.indices), 100)
+        self.assertEqual(mesh.depth_grid.shape, (30, 40))
+
+        o2d = build_overlay2d_data(Pl, inten, img, ex, mesh.depth_grid, lookup_w=40, lookup_h=30)
+        self.assertGreater(len(o2d.intensity_jpg), 100)
+        self.assertGreater(len(o2d.edge_jpg), 100)
+        self.assertTrue(np.isfinite(o2d.lookup_xyz).any())
+
+        with tempfile.TemporaryDirectory() as td:
+            ply_p = os.path.join(td, "test.ply")
+            write_ply(ply_p, cloud.xyz, cloud.rgb, cloud.intensity)
+            with open(ply_p, "rb") as f:
+                head = f.read(200).decode("ascii", "ignore")
+            self.assertIn("format binary_little_endian 1.0", head)
+            self.assertIn(f"element vertex {len(cloud.xyz)}", head)
+
+            payload = pack_frame_payload(cloud, mesh=mesh, overlay2d=o2d)
+            write_frame_js(td, "pose_00", payload)
+            idx_html = write_viewer_site(
+                td, ex, [{"id": "pose_00", "label": "pose_00", "script": "frames/pose_00.js"}]
+            )
+            for rel in ("index.html", "style.css", "app.js", "frames/manifest.js", "frames/pose_00.js"):
+                self.assertTrue(os.path.exists(os.path.join(td, rel)), f"缺少 {rel}")
+            self.assertTrue(os.path.exists(idx_html))
+
+    def test_viz_cli_batch_and_webm(self):
+        from calib.viz import cli as viz_cli
+
+        ex, img, Pl, _inten = self._make_scene()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ex_p = root / "extrinsic.yaml"
+            save_extrinsic(ex, str(ex_p))
+            pose_dir = root / "sessions" / "pose_00"
+            pose_dir.mkdir(parents=True)
+            cv2.imwrite(str(pose_dir / "image.jpg"), img)
+            _make_sample_pcd(pose_dir / "cloud.pcd", Pl)
+
+            out_dir = root / "viewer"
+            rc = viz_cli.main([
+                "--sessions", str(root / "sessions"),
+                "--extrinsic", str(ex_p),
+                "--out-dir", str(out_dir),
+                "--mesh-width", "40",
+                "--mesh-height", "30",
+                "--with-videos",
+            ])
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / "index.html").exists())
+            self.assertTrue((out_dir / "ply" / "pose_00.ply").exists())
+            self.assertTrue((out_dir / "videos" / "sequence_quad.webm").exists())
+            self.assertTrue((out_dir / "videos" / "orbit_3d.webm").exists())
 
 
 def main() -> int:

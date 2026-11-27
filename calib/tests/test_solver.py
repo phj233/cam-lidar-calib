@@ -9,7 +9,7 @@ import sys
 import numpy as np
 
 from ..extrinsic import synth
-from ..extrinsic.solve import BoardObs, solve
+from ..extrinsic.solve import solve
 
 
 def compare(T: np.ndarray, T_gt: np.ndarray) -> tuple[float, float]:
