@@ -73,6 +73,6 @@
 |---|---|---|
 | CMake | **3.x**（如 VS 2022 自带 CMake 3.31） | CMake ≥4.0 不兼容 Livox SDK2（`cmake_minimum_required(VERSION 3.0)`） |
 | MSVC | Visual Studio 2022 Build Tools（x64） | `livox_capture` / `cam_probe` 均为 0 warning |
-| Python | 3.11+（仓库 `.venv` 为 3.14） | 仅依赖 `numpy` / `scipy` / `opencv-python-headless` / `PyYAML`（见 `requirements.txt`） |
+| Python | 3.11+（仓库 `.venv` 为 3.14） | 仅依赖 `numpy` / `scipy` / `opencv-python-headless` / `PyYAML`（见 `pyproject.toml`） |
 
 > **Windows PowerShell 5.1 编码注意**：`Get-Content`/`Set-Content` 默认按 GBK 读写且写 UTF-8 带 BOM，中转含中文的文件会永久损毁字符。**所有源码与 `.env` 修改请用编辑器。**

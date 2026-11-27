@@ -1,6 +1,0 @@
-# 标定流水线依赖（Python >= 3.10；已在 3.12 与 3.14 上验证）
-# 安装： .venv\Scripts\python.exe -m pip install -r requirements.txt
-numpy>=2.0
-scipy>=1.11
-opencv-python-headless>=4.8
-pyyaml>=6.0

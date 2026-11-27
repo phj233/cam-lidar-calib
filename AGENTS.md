@@ -19,7 +19,7 @@
 
 1. **按需使用 PyCharm MCP**：仅在正式运行项目、做 IDE 静态检查（`get_file_problems`）或符号级重构时调用 PyCharm MCP；日常简单查询与单条 CLI 命令直接通过终端执行，避免额外开销。
 2. **保护 `uv` 与 `.venv` 环境**：
-   - Python 环境位于仓库 `.venv`（Python 3.14，由 `uv` 管理），仅依赖 `numpy` / `scipy` / `opencv-python-headless` / `PyYAML`（见 `requirements.txt`）。
+   - Python 环境位于仓库 `.venv`（Python 3.14，由 `uv` 管理），仅依赖 `numpy` / `scipy` / `opencv-python-headless` / `PyYAML`（见 `pyproject.toml`）。
    - 执行 Python 一律使用 `.venv\Scripts\python.exe`（或 PyCharm 配置的同一 `.venv` 解释器）。
    - **禁止**随意切换/覆盖解释器、改动 `uv` 全局基底或私自安装破坏 `.venv` 的第三方包；确需增删依赖时必须先确认并通过 `uv` 管理。
 3. **PowerShell 5.1 编码红线**：本机 Windows PowerShell 5.1 的 `Get-Content` / `Set-Content` 默认 GBK 且写 UTF-8 带 BOM，中转含中文文件会永久损毁字符。**所有代码、配置（含 `.env`）与文档必须用编辑器/文件工具按 UTF-8（无 BOM）直接读写。**
@@ -72,6 +72,7 @@ calib/
     overlay.py           向量化按距离染色点云叠图（远到近遮挡）
     lookup.py            KD 树像素反查 3D 与框选统计
     synth.py             合成数据生成器
+  viz/                   多维点云可视化（colorize/mesh/overlay2d/video/viewer_html/cli + web/ 静态前端）
   tests/
     test_unit.py         单元测试套件（unittest，兼容 pytest）
     test_solver.py       外参求解器 5 用例（标称 / 噪声 / 留出 / 退化 / 位姿数）

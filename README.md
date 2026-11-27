@@ -35,16 +35,15 @@
 
 ### 1. 环境与 `.env` 配置
 
-依赖：`numpy` / `scipy` / `opencv-python-headless` / `PyYAML`，见 [requirements.txt](requirements.txt)（支持 Python 3.11+）。
+依赖：`numpy` / `scipy` / `opencv-python-headless` / `PyYAML`，见 [pyproject.toml](pyproject.toml)（支持 Python 3.11+）。
 
 Windows x64 仓库已附带静态链接的 `tools/livox_capture/build/Release/livox_capture.exe`，**仅运行采集/标定/去畸变/叠图时无需安装 Visual Studio 或下载任何 SDK**，装好 Python 依赖即可开箱使用：
 
 ```powershell
-# 1) 创建虚拟环境并安装依赖（使用 uv 或标准 python -m venv 均可）
-uv venv .venv --python 3.12
-uv pip install -r requirements.txt
-# 若未安装 uv，可改用：
-# python -m venv .venv ; .venv\Scripts\pip.exe install -r requirements.txt
+# 1) 使用 uv 同步创建 .venv 并安装依赖
+uv sync --python 3.12
+# 若已有 .venv 或需手动指定解释器，也可：
+# uv pip install -r pyproject.toml
 
 $py = '.venv\Scripts\python.exe'
 
@@ -97,7 +96,7 @@ tools\cam_probe\build\Release\cam_probe.exe
 |---|---|---|
 | 采集 | `auto` / `collect` / `grab` / `import` | 全自动连续定时采集并一键标定 / 单次同步采集 / 相机抓图 / 外部数据导入 |
 | 相机 | `board` / `measure` / `intrinsics` / `rectify` / `compare` | 生成标定板 / 单图反推焦距 / 内参标定 / 图像去畸变 / 矫正前后对比 |
-| 外参 | `extract` / `export` / `overlay` / `lookup` | 外参提取与解算 / 打包 `extrinsic.yaml` / 点云叠图 / 像素反查 3D |
+| 外参 | `extract` / `export` / `overlay` / `lookup` / `viz` | 外参提取与解算 / 打包 `extrinsic.yaml` / 点云叠图 / 像素反查 3D / 多维点云可视化与多帧看板 |
 | 自测与配置 | `test-unit` / `test-solver` / `test-intrinsics` / `test-pipeline` / `config` | 4 套无硬件自测 / 查看生效配置（密码脱敏） |
 
 ## 目录
@@ -108,6 +107,7 @@ calib/      标定工具包（Python，仅 numpy/scipy/opencv/PyYAML）
   camera/     设备访问、标定板、内参、畸变矫正
   capture/    抓图、一键同步采集、外部数据导入
   extrinsic/  求解、板面提取、打包、叠加、查询
+  viz/        多维点云可视化（真彩 PLY、高清 3D 贴图、2D 滑块对比、视频与离线多帧看板）
   tests/      4 套自测（unit / solver / intrinsics / pipeline）
   cli.py      统一入口（python -m calib <命令>）
 tools/
