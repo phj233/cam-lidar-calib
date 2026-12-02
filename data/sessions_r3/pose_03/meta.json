@@ -1,0 +1,23 @@
+{
+  "captured_at": "2026-12-02T15:04:08+08:00",
+  "image_size": [
+    1920,
+    1080
+  ],
+  "n_points": 232400,
+  "duration_s": 0.5,
+  "frames": null,
+  "board_config": [
+    6,
+    8
+  ],
+  "board_detected": true,
+  "board_orient": [
+    6,
+    8
+  ],
+  "board_center_px": [
+    1508.6,
+    475.3
+  ]
+}

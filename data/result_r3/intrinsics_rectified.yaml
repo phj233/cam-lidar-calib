@@ -1,0 +1,10 @@
+# 矫正后图像对应的内参（python -m calib rectify 生成）
+# 下游用它投影时必须配 D = [0,0,0,0,0]
+image_width: 1920
+image_height: 1080
+source_intrinsics: extrinsic.yaml
+alpha: 0.0
+keep_k: false
+crop: false
+K: [1022.8245466891066, 0.0, 975.6694197282354, 0.0, 1238.6384406196023, 553.426953342109, 0.0, 0.0, 1.0]
+D: [0.0, 0.0, 0.0, 0.0, 0.0]
