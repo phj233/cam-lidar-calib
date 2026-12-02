@@ -48,11 +48,14 @@ ZONES = ("左上", "右上", "中心", "左下", "右下")
 
 
 def zone_of(center: tuple[float, float], image_size: tuple[int, int]) -> str:
-    """将棋盘中心像素位置归类到 5 个画面区域，用于现场覆盖率提示。"""
+    """将棋盘中心像素位置归类到 5 个画面区域，用于现场覆盖率提示。
+
+    中心区收紧到 [0.38, 0.62]，避免左右两侧在雷达竖直重叠带内被误归到「中心」。
+    """
     cx, cy = center
     w, h = max(image_size[0], 1), max(image_size[1], 1)
     nx, ny = cx / w, cy / h
-    if 0.30 <= nx <= 0.70 and 0.30 <= ny <= 0.70:
+    if 0.38 <= nx <= 0.62 and 0.38 <= ny <= 0.62:
         return "中心"
     if ny < 0.5:
         return "左上" if nx < 0.5 else "右上"
@@ -165,9 +168,10 @@ def _fast_detect_board(
     gray: np.ndarray,
     cols: int,
     rows: int,
-    max_width: int = 640,
+    max_width: int = 960,
+    fallback: bool = False,
 ) -> tuple[bool, np.ndarray | None]:
-    """监测/预览专用极速棋盘检测：缩图至 640px 宽且不走 EXHAUSTIVE，单帧约 10–25 ms。
+    """监测/预览专用棋盘快检：默认 960px 宽常规 SB 快检；fallback=True 时降级 EXHAUSTIVE/经典自适应阈值。
 
     正式落盘与解算仍由 collect_session 对 1080p 原图跑完整高精度检测。
     """
@@ -179,14 +183,25 @@ def _fast_detect_board(
         work = cv2.resize(gray, (max_width, int(round(h * scale))), interpolation=cv2.INTER_AREA)
 
     orientations = [(cols, rows)] if cols == rows else [(cols, rows), (rows, cols)]
-    flags = cv2.CALIB_CB_NORMALIZE_IMAGE
-    for c, r in orientations:
-        ok, corners = cv2.findChessboardCornersSB(work, (c - 1, r - 1), flags=flags)
-        if ok and corners is not None and corners.shape[0] == (c - 1) * (r - 1):
-            pts = corners.reshape(-1, 2).astype(np.float32)
-            if scale != 1.0:
-                pts = pts / scale
-            return True, pts
+    detectors: list[tuple[bool, int]] = [(True, cv2.CALIB_CB_NORMALIZE_IMAGE)]
+    if fallback:
+        detectors.append((True, cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_NORMALIZE_IMAGE))
+        detectors.append((
+            False,
+            cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_FAST_CHECK,
+        ))
+
+    for use_sb, flags in detectors:
+        for c, r in orientations:
+            pat = (c - 1, r - 1)
+            ok, corners = (
+                cv2.findChessboardCornersSB(work, pat, flags=flags)
+                if use_sb
+                else cv2.findChessboardCorners(work, pat, flags=flags)
+            )
+            if ok and corners is not None and corners.shape[0] == pat[0] * pat[1]:
+                pts = corners.reshape(-1, 2).astype(np.float32)
+                return True, (pts / scale if scale != 1.0 else pts)
     return False, None
 
 
@@ -215,6 +230,7 @@ def _wait_for_still_pose(
     settled_since: float | None = None
     last_hint = ""
     poll_errors = 0
+    miss_streak = 0
 
     def _hint(msg: str) -> None:
         nonlocal last_hint
@@ -254,8 +270,11 @@ def _wait_for_still_pose(
             sleep_fn(poll_interval)
             continue
 
-        ok, det_corners = _fast_detect_board(gray, s.board_cols, s.board_rows)
+        # 连续未检出时每 3 帧触发一次降级快检（提升远距/大倾角/反光识别率，同时保持低延迟）
+        use_fb = (miss_streak > 0) and (miss_streak % 3 == 0)
+        ok, det_corners = _fast_detect_board(gray, s.board_cols, s.board_rows, fallback=use_fb)
         if not ok or det_corners is None:
+            miss_streak += 1
             anchor_corners = None
             settled_since = None
             _hint("  ⏳ 等待标定板进入画面...")
@@ -263,6 +282,7 @@ def _wait_for_still_pose(
             if poll_interval > 0:
                 sleep_fn(poll_interval)
             continue
+        miss_streak = 0
 
         mean_xy = det_corners.mean(axis=0)
         board_center = (float(mean_xy[0]), float(mean_xy[1]))
@@ -622,11 +642,17 @@ def run_auto_capture(
             )
             print(f"     覆盖: {format_coverage(zone_counts)}")
             if preview is not None:
+                done_all = len(kept_dirs) >= target
+                done_msg = (
+                    f"🎉 已采满 [{len(kept_dirs)}/{target}]，正在自动解算内外参，请稍候..."
+                    if done_all
+                    else f"✅ 已采集 [{len(kept_dirs)}/{target}] {pose_dir.name}（{zone_tag}），请换下一个位置"
+                )
                 preview.update(
                     img=saved_gray,
                     corners=corners_before,
-                    status_text=f"✅ 已采集 [{len(kept_dirs)}/{target}] {pose_dir.name}（{zone_tag}），请换下一个位置",
-                    level="ok",
+                    status_text=done_msg,
+                    level="busy" if done_all else "ok",
                     n_valid=len(kept_dirs),
                     target=target,
                     zone_counts=zone_counts,
@@ -877,38 +903,52 @@ def main() -> int:
             lidar_ip=args.lidar_ip,
             preview=preview_srv,
         )
+
+        print(
+            f"\n采集汇总：有效 {cap['n_valid']} 个 | 总尝试 {cap['attempts']} 次 | "
+            f"空画面 {cap['dropped_empty']} | 重复 {cap['dropped_duplicate']} | "
+            f"拖影/虚焦 {cap['dropped_blur']} | 晃动 {cap['dropped_drift']} | "
+            f"失败 {cap['errors']} | 用时 {cap['elapsed_s']:.1f} s"
+        )
+        print(f"区域覆盖：{format_coverage(cap['zone_counts'])}")
+
+        if args.no_solve:
+            return 0 if cap["n_valid"] > 0 else 2
+
+        if cap["n_valid"] < args.min_poses:
+            print(
+                f"有效位姿仅 {cap['n_valid']} 个（少于 --min-poses={args.min_poses}），"
+                "已暂停自动解算；可加 --resume 补采后继续。"
+            )
+            return 2
+
+        out = run_auto_solve(
+            s=s,
+            sessions_dir=args.out,
+            result_dir=args.result_dir,
+            iters=args.iter,
+            max_pnp_rms=args.max_pnp_rms,
+            cam_sn=args.cam_sn,
+            lidar_sn=args.lidar_sn,
+            notes=args.notes,
+        )
+        if preview_srv is not None:
+            preview_srv.update(
+                img=None,
+                corners=None,
+                status_text=(
+                    f"✅ 标定全部完成 | 内参 RMS {out['intrinsics']['rms_px']:.3f} px | "
+                    f"外参 RMS {out['extrinsic']['res']['rms_m']*100:.2f} cm"
+                ),
+                level="ok",
+                n_valid=cap["n_valid"],
+                target=args.target,
+                zone_counts=cap["zone_counts"],
+            )
+            time.sleep(1.5)
     finally:
         if preview_srv is not None:
             preview_srv.stop()
-
-    print(
-        f"\n采集汇总：有效 {cap['n_valid']} 个 | 总尝试 {cap['attempts']} 次 | "
-        f"空画面 {cap['dropped_empty']} | 重复 {cap['dropped_duplicate']} | "
-        f"拖影/虚焦 {cap['dropped_blur']} | 晃动 {cap['dropped_drift']} | "
-        f"失败 {cap['errors']} | 用时 {cap['elapsed_s']:.1f} s"
-    )
-    print(f"区域覆盖：{format_coverage(cap['zone_counts'])}")
-
-    if args.no_solve:
-        return 0 if cap["n_valid"] > 0 else 2
-
-    if cap["n_valid"] < args.min_poses:
-        print(
-            f"有效位姿仅 {cap['n_valid']} 个（少于 --min-poses={args.min_poses}），"
-            "已暂停自动解算；可加 --resume 补采后继续。"
-        )
-        return 2
-
-    out = run_auto_solve(
-        s=s,
-        sessions_dir=args.out,
-        result_dir=args.result_dir,
-        iters=args.iter,
-        max_pnp_rms=args.max_pnp_rms,
-        cam_sn=args.cam_sn,
-        lidar_sn=args.lidar_sn,
-        notes=args.notes,
-    )
 
     print("\n" + "=" * 64)
     print("✅ 全自动内外参标定完成")

@@ -30,7 +30,8 @@ def _opener(cfg: Settings) -> urllib.request.OpenerDirector:
         # 用户名里若含 @ 需要转义；大华默认 admin
         mgr.add_password(None, f"http://{cfg.cam_ip}:{cfg.cam_http_port}", cfg.cam_user, cfg.cam_pass)
         mgr.add_password(None, f"http://{cfg.cam_ip}", cfg.cam_user, cfg.cam_pass)
-        op = urllib.request.build_opener(HTTPDigestAuthHandler(mgr))
+        # 绕过系统 HTTP 代理（如 FlClash），确保直连局域网相机
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}), HTTPDigestAuthHandler(mgr))
         _OPENER_CACHE[key] = op
     return op
 

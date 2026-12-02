@@ -51,13 +51,21 @@ def extract_session_boards(
         gray = cv2.imread(img_p, cv2.IMREAD_GRAYSCALE)
         if gray is None:
             continue
-        corners, pat = detect_corners(gray, (cols - 1, rows - 1))
-        if corners is None or pat is None:
+        candidates = [(cols - 1, rows - 1)]
+        if cols != rows:
+            candidates.append((rows - 1, cols - 1))
+        corners = None
+        nc = nr = 0
+        for pat in candidates:
+            ok, pts = detect_corners(gray, pat)
+            if ok and pts is not None:
+                corners, (nc, nr) = pts, pat
+                break
+        if corners is None:
             continue
-        nc, nr = pat
         obj = np.zeros((nc * nr, 3), dtype=np.float64)
         obj[:, :2] = np.mgrid[0:nc, 0:nr].T.reshape(-1, 2) * square_m
-        img_pts = corners.reshape(-1, 2).astype(np.float64)
+        img_pts = np.asarray(corners, dtype=np.float64).reshape(-1, 2)
 
         ok_pnp, rvec, tvec = cv2.solvePnP(obj, img_pts, ex.K, ex.D, flags=cv2.SOLVEPNP_IPPE)
         if not ok_pnp:

@@ -379,6 +379,8 @@ class TestAuto(unittest.TestCase):
         self.assertEqual(auto.zone_of((200, 150), sz), "左上")
         self.assertEqual(auto.zone_of((1700, 150), sz), "右上")
         self.assertEqual(auto.zone_of((960, 540), sz), "中心")
+        self.assertEqual(auto.zone_of((640, 480), sz), "左上")   # nx=0.33 不再误归中心
+        self.assertEqual(auto.zone_of((1280, 600), sz), "右下")  # nx=0.67 不再误归中心
         self.assertEqual(auto.zone_of((200, 900), sz), "左下")
         self.assertEqual(auto.zone_of((1700, 900), sz), "右下")
         txt = auto.format_coverage({"左上": 1, "中心": 2})
